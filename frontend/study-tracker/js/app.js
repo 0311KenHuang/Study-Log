@@ -17,16 +17,11 @@ async function initApp() {
   }
 
   try {
-    // 初始化示例数据（如果数据库为空）
-    await initDemoData();
+    // 从后端加载全部数据（演示数据请用 python manage.py seed_demo 生成）
+    await Cache.loadAll();
 
     // 从后端加载学习目标到本地缓存
     await Goals.loadFromBackend();
-
-    // 确保缓存已加载
-    if (!Cache.loaded) {
-      await Cache.loadAll();
-    }
 
     // 绑定表单事件
     bindEvents();
@@ -50,6 +45,8 @@ async function initApp() {
               <p class="mb-1">启动命令：</p>
               <code class="text-clay-600">.\venv\Scripts\Activate.ps1</code><br>
               <code class="text-clay-600">python manage.py runserver</code>
+              <p class="mt-2 mb-1">可选：生成演示数据</p>
+              <code class="text-clay-600">python manage.py seed_demo</code>
             </div>
             <p class="text-xs text-coffee-300">后端地址：http://127.0.0.1:8000</p>
             <button onclick="location.reload()" class="btn btn-primary mt-4">重试</button>
