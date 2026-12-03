@@ -1,8 +1,10 @@
-# 企业官网开发实战 - 项目说明文档
+# 用功日志 · 项目说明
 
 ## 项目概述
 
-本项目是一个全栈学习记录与追踪应用 **"用功日志"**，采用 **Django + DRF** 作为后端框架提供 RESTful API，**Vue 3** 作为品牌门户展示前端（构建后由 Django 统一服务），**原生 HTML + Tailwind CSS** 作为学习记录核心应用界面。Vue 门户与 study-tracker 已整合到 Django 单服务中，通过路由对接形成完整的应用入口。支持本地开发与 Render.com 一键部署。
+用功日志（Study Log）是一个面向个人自用的全栈学习台账：记录每日学习主题与时长，管理学习笔记和计划任务，通过日历与统计复盘学习节奏，并通过服务端快照或 JSON 文件备份数据。
+
+架构为 **Django + Django REST Framework + SQLite** 后端，**Vue 3 + Vite + TypeScript** 品牌门户，**原生 HTML + Tailwind CSS + Vanilla JavaScript** 学习记录主应用。两类前端都由 Django 单服务提供，API 使用相对路径 `/api`。
 
 ## 技术栈
 
@@ -10,381 +12,248 @@
 
 | 技术 | 版本 | 说明 |
 |------|------|------|
-| Python | 3.12 | 运行环境 |
-| Django | 5.2.16 | Web 后端框架 |
-| Django REST Framework | 3.17.1 | RESTful API 构建 |
-| django-cors-headers | 4.9.0 | 跨域请求支持 |
-| django-simpleui | 2026.1.13 | Django Admin 美化框架 |
-| Gunicorn | 23.0.0 | 生产环境 WSGI 服务器 |
-| WhiteNoise | 6.9.0 | 生产环境静态文件服务 |
-| SQLite3 | - | 数据库 |
+| Python | 3.12（推荐；3.10+ 可用） | 运行环境 |
+| Django | 5.2.16 | Web 框架 |
+| Django REST Framework | 3.17.1 | REST API |
+| django-cors-headers | 4.9.0 | 跨域 |
+| django-simpleui | 2026.1.13 | Admin 美化 |
+| WhiteNoise | 6.9.0 | 生产静态文件 |
+| Gunicorn | 23.0.0 | 生产 WSGI |
+| SQLite | 内置 | 数据库 |
 
 ### 前端
 
 | 技术 | 版本 | 说明 |
 |------|------|------|
-| Vue | 3.5.40 | 门户展示页框架 |
-| TypeScript | 6.0.2 | 类型系统 |
-| Vite | 8.1.1 | 构建工具（base: /static/） |
-| Vue Router | 5.2.0 | 客户端路由（history 模式，base: /portal/） |
-| Pinia | 4.0.2 | 状态管理 |
-| Axios | 1.18.1 | HTTP 请求库 |
-| Tailwind CSS | CDN | study-tracker 样式框架 |
+| Vue | 3.5 | 门户展示页 |
+| TypeScript | 6.0 | 门户类型系统 |
+| Vite | 8.1 | 门户构建（base `/static/`） |
+| Vue Router | 5.2 | 门户 history 路由（base `/portal/`） |
+| Tailwind CSS | CDN | study-tracker 样式 |
+| 原生 JavaScript | ES6+ | study-tracker 逻辑与 hash 路由 |
 
-### 部署
+## 目录结构
 
-| 平台 | 说明 |
-|------|------|
-| Render.com | 免费自动部署平台 |
-| GitHub | 代码托管与版本管理 |
-
-## 项目结构
-
-```
-企业官网开发实战/
-├── corporate_site/                # Django 项目配置
-│   ├── __init__.py
-│   ├── asgi.py                    # ASGI 入口
-│   ├── settings.py                # 项目设置(环境变量 / DRF / CORS / WhiteNoise / 静态文件)
-│   ├── urls.py                    # 根路由(admin + api + study-tracker + portal)
-│   └── wsgi.py                    # WSGI 入口
-├── main/                          # Django 主应用
-│   ├── migrations/                # 数据库迁移文件
-│   ├── __init__.py
-│   ├── admin.py                   # Admin 后台注册
-│   ├── apps.py                    # 应用配置
-│   ├── models.py                  # 7 张数据模型(记录/笔记/任务/分类/目标/备份/搜索历史)
-│   ├── serializers.py             # DRF 序列化器
-│   ├── tests.py                   # 测试
-│   ├── urls.py                    # API 路由注册(DefaultRouter)
-│   └── views.py                   # DRF ViewSet + 统计聚合接口
-├── frontend/                      # 前端项目
-│   ├── public/                    # 公共静态资源
-│   │   ├── favicon.svg
-│   │   └── icons.svg
-│   ├── src/                       # Vue 3 门户源码
-│   │   ├── assets/                # 静态资源
-│   │   ├── router/
-│   │   │   └── index.ts           # 路由配置(history 模式，base: /portal/)
-│   │   ├── views/                 # 页面组件
-│   │   │   ├── Home.vue           # 首页(Hero 区域 + 功能卡片，对接 study-tracker 路由)
-│   │   │   ├── About.vue          # 关于我们
-│   │   │   ├── Products.vue       # 产品服务
-│   │   │   └── Contact.vue        # 联系我们
-│   │   ├── App.vue                # 根组件(导航栏 + 页脚)
-│   │   ├── main.ts                # 前端入口
-│   │   ├── style.css              # 全局样式
-│   │   └── shims-vue.d.ts        # Vue 类型声明
-│   ├── dist/                      # Vue 构建产物(已提交到 Git)
-│   │   ├── index.html             # SPA 入口
-│   │   └── portal/assets/         # 构建后的 JS/CSS
-│   ├── study-tracker/             # 学习追踪应用(原生 JS + Tailwind)
-│   │   ├── index.html             # 主页面(8 个功能模块)
-│   │   ├── css/styles.css         # 全局样式
+```text
+Study-Log/
+├── corporate_site/
+│   ├── settings.py              # 环境变量 / DRF / CORS / WhiteNoise / STORAGES
+│   ├── urls.py                  # admin + api + study-tracker + portal
+│   └── wsgi.py / asgi.py
+├── main/
+│   ├── models.py                # 7 个模型
+│   ├── views.py                 # ViewSet、聚合统计、备份导入导出、健康检查
+│   ├── serializers.py           # 序列化与校验
+│   ├── urls.py                  # Router + /api/health/
+│   ├── tests.py                 # 21 项 API 测试
+│   ├── admin.py
+│   ├── migrations/
+│   │   ├── 0001_initial.py
+│   │   └── 0002_studyrecord_start_time.py
+│   └── management/commands/seed_demo.py
+├── frontend/
+│   ├── src/                     # Vue 门户源码
+│   ├── dist/                    # Vue 构建产物（已提交）
+│   ├── study-tracker/
+│   │   ├── index.html
+│   │   ├── css/styles.css
 │   │   └── js/
-│   │       ├── app.js             # 应用入口
-│   │       ├── router.js          # 前端路由(hash)
-│   │       ├── pages.js           # 页面渲染逻辑
-│   │       └── data.js            # 数据交互层(API 调用，相对路径 /api)
-│   ├── index.html                 # Vue HTML 入口
-│   ├── package.json               # npm 依赖
-│   ├── tsconfig.json              # TypeScript 配置
-│   └── vite.config.ts             # Vite 配置(base: /static/，assetsDir: portal/assets)
-├── assets/                        # 品牌素材(Logo)
-├── manage.py                      # Django 管理脚本
-├── requirements.txt               # Python 依赖清单
-├── Procfile                       # 部署启动命令(Gunicorn)
-├── render.yaml                    # Render.com 部署配置
-├── .python-version                # Python 版本声明
-├── .gitignore                     # Git 忽略规则
-├── README.md                      # GitHub 仓库说明文档
-└── agent.md                       # 本文件
+│   │       ├── app.js
+│   │       ├── router.js
+│   │       ├── pages-home.js
+│   │       ├── pages-stats.js
+│   │       ├── pages-notes.js
+│   │       ├── pages-tasks.js
+│   │       ├── pages-backup-settings.js
+│   │       └── data.js
+│   ├── package.json
+│   ├── package-lock.json
+│   └── vite.config.ts
+├── .github/workflows/ci.yml
+├── .env.example
+├── assets/
+├── manage.py
+├── requirements.txt
+├── Procfile
+├── render.yaml
+└── README.md
 ```
 
-## 环境配置
-
-### Python 虚拟环境
+## 本地开发
 
 ```powershell
 # 创建虚拟环境
-python -m venv venv
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
-# 激活虚拟环境（Windows PowerShell）
-.\venv\Scripts\Activate.ps1
-
-# 退出虚拟环境
-deactivate
-```
-
-### 安装依赖
-
-```powershell
-# Python 依赖（激活虚拟环境后）
+# 安装依赖
 pip install -r requirements.txt
 
-# 前端依赖（修改 Vue 门户源码后构建时需要）
-cd frontend
-npm install
-```
-
-## 启动项目
-
-### 本地开发（推荐方式）
-
-study-tracker 和 Vue 门户都已整合到 Django 中，只需启动一个服务即可访问全部页面和 API：
-
-```powershell
-# 激活虚拟环境
-.\venv\Scripts\Activate.ps1
-
-# 执行数据库迁移
+# 迁移
 python manage.py migrate
 
-# 启动开发服务器（默认 8000 端口）
+# 可选：演示数据
+python manage.py seed_demo --days 30
+
+# 可选：后台管理员（账号密码由开发者本地设置，不写入仓库）
+python manage.py createsuperuser
+
+# 启动
 python manage.py runserver
 ```
 
-启动后访问以下地址：
+访问：
 
 | 地址 | 说明 |
 |------|------|
-| http://127.0.0.1:8000/ | 用功日志首页（study-tracker 主应用） |
-| http://127.0.0.1:8000/#today | 今日学习（study-tracker hash 路由） |
-| http://127.0.0.1:8000/#stats | 数据统计（study-tracker hash 路由） |
-| http://127.0.0.1:8000/#tasks | 计划任务（study-tracker hash 路由） |
-| http://127.0.0.1:8000/portal/ | Vue 门户首页（品牌展示页） |
-| http://127.0.0.1:8000/portal/about/ | 关于我们（Vue 门户子路由） |
-| http://127.0.0.1:8000/portal/products/ | 产品服务（Vue 门户子路由） |
-| http://127.0.0.1:8000/portal/contact/ | 联系我们（Vue 门户子路由） |
-| http://127.0.0.1:8000/api/ | REST API 接口列表 |
-| http://127.0.0.1:8000/admin/ | Django Admin 后台（SimpleUI 美化） |
+| `http://127.0.0.1:8000/` | study-tracker 主应用 |
+| `http://127.0.0.1:8000/#today` | 今日学习 |
+| `http://127.0.0.1:8000/#stats` | 数据统计 |
+| `http://127.0.0.1:8000/#tasks` | 计划任务 |
+| `http://127.0.0.1:8000/portal/` | Vue 门户 |
+| `http://127.0.0.1:8000/api/` | API 列表 |
+| `http://127.0.0.1:8000/api/health/` | 健康检查 |
+| `http://127.0.0.1:8000/admin/` | Django Admin |
 
-### 修改 Vue 门户后重新构建
+### 前端构建
 
-如果修改了 Vue 门户源码（`frontend/src/` 下的文件），需要重新构建：
+只有修改 Vue 门户源码时才需要构建：
 
 ```powershell
 cd frontend
+npm ci
 npm run build
 cd ..
 python manage.py collectstatic --noinput
 ```
 
-构建后刷新浏览器即可看到更新。study-tracker 的代码不需要构建，改完直接刷新即可。
-
-### Vue 门户独立开发模式（可选）
-
-如需使用 Vite 热更新开发 Vue 门户页面：
-
-```powershell
-cd frontend
-npm run dev
-```
-
-Vite 开发服务器运行在 `http://localhost:5173`，已配置 `/api` 和 `/static` 代理到 Django 8000 端口。
-
-## 门户与主应用的路由对接
-
-Vue 门户首页的按钮和功能卡片已对接到 study-tracker 的功能页面：
-
-| 门户页面元素 | 点击后跳转到 | study-tracker 功能 |
-|-------------|-------------|-------------------|
-| "开始记录"按钮 | `/#today` | 今日学习页面 |
-| "随手记录"卡片 | `/#today` | 今日学习页面 |
-| "数据统计"卡片 | `/#stats` | 数据统计页面 |
-| "稳步调整"卡片 | `/#tasks` | 计划任务页面 |
-| "了解更多"按钮 | `/portal/about/` | 保持在 Vue 门户内 |
+study-tracker 是原生 JS，不需要构建。`frontend/study-tracker/index.html` 中的脚本版本查询串用于避免浏览器缓存旧代码。
 
 ## 数据模型
 
-| 模型 | 表名 | 说明 |
-|------|------|------|
-| StudyRecord | study_records | 每日学习记录（日期、主题、时长、内容、分类） |
-| StudyNote | study_notes | 学习笔记（标题、内容、标签） |
-| StudyTask | study_tasks | 学习任务（标题、描述、优先级、截止日期、完成状态） |
-| StudyCategory | study_categories | 学习分类（名称、颜色、默认标记） |
-| StudyGoal | study_goals | 学习目标（周期、目标时长） |
-| StudyBackup | study_backups | 数据备份（名称、数据、文件大小） |
-| SearchHistory | study_search_history | 搜索历史（关键词、类型、结果数量） |
+| 模型 | 关键字段 | 说明 |
+|------|----------|------|
+| `StudyRecord` | `date`, `start_time`, `subject`, `duration`, `content`, `category`, `created_at` | 学习记录；`start_time` 可为空 |
+| `StudyNote` | `title`, `content`, `tags`, `created_at`, `updated_at` | 学习笔记；`tags` 为逗号分隔字符串 |
+| `StudyTask` | `title`, `description`, `priority`, `due_date`, `completed`, `created_at` | 计划任务 |
+| `StudyCategory` | `name`, `color`, `is_default` | 学习分类 |
+| `StudyGoal` | `period`, `target_minutes` | 日/周/月目标 |
+| `StudyBackup` | `name`, `data`, `file_size`, `created_at` | 服务端快照，`data` 为全量 JSON 字符串 |
+| `SearchHistory` | `keyword`, `search_type`, `result_count`, `created_at` | 搜索历史 |
 
-## API 接口
+## API 设计要点
 
-所有接口前缀为 `/api/`，基于 DRF ViewSet 自动生成：
+- 所有接口前缀 `/api/`，由 DRF `DefaultRouter` 注册。
+- 权限为 `AllowAny`，没有用户鉴权；这是个人自用项目的明确限制。
+- 日期参数统一 `YYYY-MM-DD`；`_parse_date` 对非法值抛出 400。
+- 趋势 `days` 限制 1–365；非法值返回 400，避免无界查询。
+- 统计使用数据库 `aggregate` / `values().annotate()`，不在 Python 中按天循环查询。
+- 记录支持 `date/category/start_date/end_date/q` 筛选；笔记支持 `tag`；任务支持 `completed/priority/due_date`。
+- 备份：
+  - `GET /api/backups/export/` 导出全量 JSON；
+  - `POST /api/backups/import/` 导入，必须 `confirm=true`；
+  - `POST /api/backups/create/` 创建服务端快照；
+  - `POST /api/backups/{id}/restore/` 恢复快照，必须 `confirm=true`；
+  - 导入/恢复使用序列化器先校验，再在事务中按 payload 存在的 key 删除并重建，避免半写入。
+- `GET /api/health/` 执行 `SELECT 1`，数据库异常返回 503。
 
-| 端点 | 方法 | 功能 | 自定义 Action |
-|------|------|------|---------------|
-| `/api/records/` | GET/POST/PATCH/DELETE | 学习记录 CRUD | `stats/`(统计)、`today/`(今日)、`daily_stats/`(趋势) |
-| `/api/notes/` | GET/POST/PATCH/DELETE | 学习笔记 CRUD | `search/`(全文搜索)、`all_tags/`(标签列表) |
-| `/api/tasks/` | GET/POST/PATCH/DELETE | 学习任务 CRUD | `toggle/`(切换完成)、`stats/`(统计) |
-| `/api/categories/` | GET/POST/DELETE | 学习分类 CRUD | |
-| `/api/goals/` | GET/POST/PATCH | 学习目标 CRUD | |
-| `/api/backups/` | GET/POST/DELETE | 数据备份 CRUD | |
-| `/api/search-history/` | GET/POST/DELETE | 搜索历史 CRUD | |
+更完整的端点列表见 `README.md`。
 
-## 超级管理员
+## 前端结构
 
-| 字段 | 值 |
-|------|-----|
-| 用户名 | Ken |
-| 密码 | admin123 |
-| 邮箱 | 3296651736@qq.com |
-| 昵称 | wangdake |
+### `data.js`
 
-## Django 关键配置
+- 统一封装 `apiRequest`，处理 204、JSON 和错误信息。
+- `formatLocalDate` / `getTodayString` / `parseDateString` 全部按本地时区，禁止用 `toISOString()` 生成日期字符串。
+- `normalizeRecord` / `normalizeNote` / `normalizeTask` 把后端 `snake_case` 映射为前端 `camelCase`（如 `created_at → createdAt`、`start_time → startTime`、`due_date → dueDate`）。
+- `Cache` 保存记录、笔记、任务、统计和备份；`loadAll()` 并行拉取，写操作后刷新对应缓存。
+- `Records` / `Notes` / `Tasks` 的读方法同步读缓存，写方法异步调用 API。
+- `Backup` 支持全量导出、导入、快照、恢复和清空；`clearAll()` 会删除后端记录/笔记/任务，并清理本地设置。
 
-- **语言**: `zh-hans`（简体中文）
-- **时区**: `Asia/Shanghai`
-- **DEBUG**: 通过环境变量配置，默认 `True`（开发模式）
-- **SECRET_KEY**: 通过环境变量配置，生产环境必须设置
-- **ALLOWED_HOSTS**: 通过环境变量配置，默认 `localhost,127.0.0.1`
-- **数据库**: SQLite3（`db.sqlite3`）
-- **Admin 美化**: SimpleUI（`INSTALLED_APPS` 第一项）
-- **主应用**: `main`（已注册到 `INSTALLED_APPS`）
-- **REST Framework**: 已配置 `AllowAny` 权限，无分页
-- **CORS**: 全局允许跨域
-- **静态文件**: WhiteNoise 中间件，生产环境自动压缩
-- **静态文件目录**: `STATICFILES_DIRS` 注册了 `frontend/study-tracker` 和 `frontend/dist`
+### 页面脚本
 
-## 前端路由
+`pages-home.js`、`pages-stats.js`、`pages-notes.js`、`pages-tasks.js`、`pages-backup-settings.js` 由原 `pages.js` 按功能拆分，按 `index.html` 中的顺序加载，共享全局函数。
 
-### Vue 门户（history 模式，base: /portal/）
+- 页面渲染函数按 hash 路由切换。
+- 今日时间线读取 `startTime`，未填写归入“未标注时段”。
+- 统计页“上周/上月”边界用本地日期构造，避免跨年/跨月错误。
+- 饼图在总时长为 0 时使用兜底渐变，避免 `NaN`。
+- 任务勾选、删除已完成、标签删除等写操作均 `await` 后刷新。
+- 备份页展示服务端快照的 `summary`，不再把完整备份体塞进列表。
 
-| 路径 | 组件 | 说明 |
-|------|------|------|
-| `/portal/` | Home.vue | 首页（Hero 区域 + 功能卡片，对接 study-tracker） |
-| `/portal/about/` | About.vue | 关于我们 |
-| `/portal/products/` | Products.vue | 产品服务 |
-| `/portal/contact/` | Contact.vue | 联系我们 |
+### `app.js`
 
-### study-tracker（hash 路由，根路径 /）
-
-| 路由 | 功能 |
-|------|------|
-| `#home` | 首页 |
-| `#today` | 今日学习 |
-| `#calendar` | 日历档案 |
-| `#stats` | 数据统计 |
-| `#notes` | 笔记资料库 |
-| `#search` | 检索查询 |
-| `#tasks` | 计划任务 |
-| `#backup` | 数据备份 |
-| `#settings` | 设置 |
-
-## 前端构建配置
-
-### Vite 配置（vite.config.ts）
-
-```typescript
-export default defineConfig({
-  plugins: [vue()],
-  base: '/static/',                    // 静态资源路径前缀
-  build: {
-    assetsDir: 'portal/assets',         // 构建产物子目录
-  },
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/static': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-    },
-  },
-})
+```text
+await Cache.loadAll()
+await Goals.loadFromBackend()
+bindEvents()
+Router.init()
 ```
 
-### Vue Router 配置（router/index.ts）
+初始化失败时显示错误页，并提示可运行 `python manage.py seed_demo` 生成演示数据。
 
-```typescript
-const router = createRouter({
-  history: createWebHistory('/portal/'),    // history 模式，base 路径
-  routes: [
-    { path: '/', name: 'Home', component: Home },
-    { path: '/about', name: 'About', component: () => import('../views/About.vue') },
-    { path: '/products', name: 'Products', component: () => import('../views/Products.vue') },
-    { path: '/contact', name: 'Contact', component: () => import('../views/Contact.vue') },
-  ],
-})
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `SECRET_KEY` | 开发内置值 | `DEBUG=False` 时必填，缺失会抛 `ImproperlyConfigured` |
+| `DEBUG` | `True` | 生产设为 `False` |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | 逗号分隔 |
+| `CORS_ALLOW_ALL_ORIGINS` | 跟随 `DEBUG` | 生产默认关闭 |
+| `CORS_ALLOWED_ORIGINS` | 空 | 逗号分隔 |
+| `CSRF_TRUSTED_ORIGINS` | 空 | 逗号分隔 |
+
+`.env.example` 是模板，Django 不会自动加载 `.env`；请在 shell 或部署平台配置环境变量。
+
+## 测试与持续集成
+
+```powershell
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test -v 2
 ```
 
-### Vue 组件图片路径
+当前 21 项测试覆盖：
 
-Vue 组件中的图片路径使用动态绑定，避免 Vite 解析：
+- 健康检查、根页面、门户页面、API root；
+- 记录 CRUD、`start_time`、字段校验、非法筛选、统计、连续打卡、每日趋势；
+- 笔记 CRUD、标签筛选、搜索、搜索历史、空标题校验；
+- 任务 CRUD、toggle、筛选、统计、批量删除、非法优先级、空标题；
+- 分类与目标的 CRUD、唯一约束、非法值；
+- 备份导出、快照、恢复、确认参数、损坏 JSON、导入覆盖与事务原子性、列表 summary。
 
-```vue
-<img :src="'/static/logo_icon.jpg'" alt="用功日志" />
-```
+CI 位于 `.github/workflows/ci.yml`：
 
-## study-tracker 模块
-
-位于 `frontend/study-tracker/`，技术栈为 HTML + Tailwind CSS + 原生 JavaScript。
-
-study-tracker 已集成到 Django 中，通过根路径 `/` 直接访问。其 CSS/JS/图片资源通过 Django 静态文件系统 `/static/` 提供服务，API 调用使用相对路径 `/api`，自动适配当前域名。
-
-### 功能说明
-
-| 导航 | 功能描述 |
-|------|----------|
-| **首页 / 今日学习** | 当日学习记录快速录入、今日总时长、待完成学习任务、今日随笔入口 |
-| **日历档案** | 日历热力图视图，按日期查看全部历史学习日志，按月切换复盘 |
-| **数据统计** | 可视化图表：科目时长占比、月度趋势、连续打卡、分类分布 |
-| **笔记资料库** | 知识点摘抄、错题笔记、自定义学习合集归档，支持全文搜索 |
-| **检索查询** | 全局多条件筛选：科目、标签、关键词、时间段 |
-| **计划任务** | 周/月学习规划、待办清单、阶段性目标打卡 |
-| **数据备份** | 记录导入导出、批量备份、历史备份文件管理 |
-| **设置** | 自定义科目标签、学习目标设置、配色自定义 |
-
-## 前后端通信
-
-### 开发环境
-
-- **study-tracker**: API 地址为相对路径 `/api`，由 Django 统一服务，无需跨域配置
-- **Vue 门户（独立开发模式）**: 通过 Vite 代理转发 `/api` 和 `/static` 请求到 Django 后端
-
-### 生产环境
-
-前后端在同一个域名下，由 Django + WhiteNoise + Gunicorn 统一服务，无跨域问题。
+- 后端：Python 3.12，安装依赖、`check`、迁移检查、测试、`DEBUG=False` 下 `collectstatic`；
+- 前端：Node.js 22，`npm ci`、`npm run build`、4 个 JS 文件 `node --check`。
 
 ## 生产部署
 
-### 部署架构
+`render.yaml` 使用：
 
-```
-用户浏览器
-    ↓ HTTPS
-Render.com CDN
-    ↓
-Gunicorn (WSGI 服务器)
-    ↓
-Django 应用
-    ├── /api/*          → DRF ViewSet (JSON API)
-    ├── /static/*       → WhiteNoise (静态文件: study-tracker + Vue 构建产物)
-    ├── /portal/        → Vue 门户首页 (SPA)
-    ├── /portal/*       → Vue 门户子路由 (about/products/contact)
-    ├── /admin/         → Django Admin (后台管理)
-    └── /              → study-tracker (主应用前端页面)
-    ↓
-SQLite 数据库
+```text
+Build:
+  pip install -r requirements.txt
+  cd frontend && npm ci && npm run build && cd ..
+  python manage.py collectstatic --noinput
+  python manage.py migrate
+
+Start:
+  gunicorn corporate_site.wsgi:application
+
+Health Check:
+  /api/health/
 ```
 
-### 环境变量
+注意事项：
 
-| 变量名 | 开发默认值 | 生产环境值 | 说明 |
-|--------|-----------|-----------|------|
-| `SECRET_KEY` | 硬编码(仅开发) | 自定义随机字符串 | Django 密钥 |
-| `DEBUG` | `True` | `False` | 调试模式开关 |
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | `*` 或具体域名 | 允许的访问域名 |
+- Render 免费层磁盘非持久化，重新部署可能重置 SQLite；重要数据应导出 JSON 或改用 PostgreSQL。
+- 当前 API 无鉴权，公开部署前应增加登录、权限或访问限制。
+- `DEBUG=False` 时 Secure Cookie、`SECURE_CONTENT_TYPE_NOSNIFF`、`X_FRAME_OPTIONS=DENY` 生效；`SECURE_PROXY_SSL_HEADER` 已适配 HTTPS 反向代理。
 
-### 部署文件
+## 安全与仓库约定
 
-| 文件 | 作用 |
-|------|------|
-| `Procfile` | 启动命令 `gunicorn corporate_site.wsgi:application` |
-| `render.yaml` | Render.com 服务配置（构建命令含 npm install && npm run build） |
-| `requirements.txt` | Python 依赖清单 |
-| `.python-version` | Python 版本声明 |
-| `frontend/dist/` | Vue 构建产物（已提交到 Git，部署时使用） |
-
-### Git 仓库
-
-- **远程地址**: `https://github.com/0311KenHuang/Study-Log.git`
-- **分支**: `main`
-- **Git 配置**: 用户名 `KenHuang`，邮箱 `3296651736@qq.com`
+- 不在仓库中记录任何管理员账号、密码、邮箱或密钥。
+- 管理员通过 `python manage.py createsuperuser` 在本地/部署环境创建。
+- `.env`、数据库文件和虚拟环境已被 `.gitignore` 忽略；`.env.example` 仅包含占位符。
+- 代码注释使用中文；日期处理统一使用本地时区；前端写操作必须等待 API 完成后再刷新界面。
