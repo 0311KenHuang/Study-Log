@@ -1,54 +1,68 @@
 /**
  * data.js - 数据管理层
- * 已改为调用后端 Django REST API，数据持久化到 SQLite
- * API 基础地址：自动适配(开发环境走 Vite 代理，生产环境走同域 /api)
+ * 负责调用 Django REST API、维护内存缓存，并向页面脚本提供同步读取方法
+ * API 基础地址：自动适配当前域名（生产同域 /api，开发走 Vite 代理）
  */
 
-// API 基础地址 - 自动适配当前域名
 const API_BASE = '/api';
 
-// 默认分类
+// 默认分类（仅作为前端兜底，实际分类可在设置中自定义）
 const DEFAULT_CATEGORIES = ['编程', '英语', '阅读', '写作', '数学', '设计', '其他'];
 
-// 默认设置（仍存于 localStorage，因为这是前端个性化配置）
+// 默认设置（个性化配置仍保存在 localStorage）
 const DEFAULT_SETTINGS = {
   dailyGoal: 120,
   weeklyGoal: 600,
   monthlyGoal: 2400,
   categories: [...DEFAULT_CATEGORIES],
   weekStartsOn: 1,
+  fontSize: 'medium',
 };
 
-// ==================== 工具函数 ====================
+// ==================== 日期与格式化工具 ====================
 
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * 按本地时区格式化为 YYYY-MM-DD
+ * 不能使用 toISOString()：它按 UTC 输出，在东八区凌晨会变成前一天
+ */
+function formatLocalDate(date = new Date()) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
 function getTodayString() {
-  return new Date().toISOString().split('T')[0];
+  return formatLocalDate(new Date());
 }
 
 function getTomorrowString() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split('T')[0];
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  return formatLocalDate(date);
+}
+
+function parseDateString(dateStr) {
+  const [year, month, day] = String(dateStr).split('-').map(Number);
+  return new Date(year, month - 1, day);
 }
 
 function formatDate(dateStr) {
-  const d = new Date(dateStr);
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  const date = parseDateString(dateStr);
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
 function formatDuration(minutes) {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h > 0 && m > 0) return `${h}小时${m}分`;
-  if (h > 0) return `${h}小时`;
-  return `${m}分钟`;
+  const total = Math.max(0, Number(minutes) || 0);
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours > 0 && mins > 0) return `${hours}小时${mins}分`;
+  if (hours > 0) return `${hours}小时`;
+  return `${mins}分钟`;
 }
 
-// localStorage 辅助（仅用于前端设置）
+// localStorage 辅助
 function load(key, defaultValue = []) {
   try {
     const raw = localStorage.getItem(key);
@@ -64,208 +78,382 @@ function save(key, data) {
 
 // ==================== fetch 封装 ====================
 
-async function apiGet(path) {
-  const res = await fetch(`${API_BASE}${path}`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`GET ${path} 失败: ${res.status}`);
-  return res.json();
+async function apiRequest(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    cache: 'no-store',
+    ...options,
+  });
+
+  if (response.status === 204) return null;
+
+  const contentType = response.headers.get('content-type') || '';
+  const payload = contentType.includes('application/json')
+    ? await response.json()
+    : await response.text();
+
+  if (!response.ok) {
+    let message = `请求失败（HTTP ${response.status}）`;
+    if (payload && typeof payload === 'object') {
+      const parts = Object.entries(payload).map(([key, value]) => {
+        const text = Array.isArray(value) ? value.join('；') : value;
+        return `${key}: ${text}`;
+      });
+      if (parts.length > 0) message = parts.join('\n');
+    }
+    throw new Error(message);
+  }
+  return payload;
 }
 
-async function apiPost(path, body) {
-  const res = await fetch(`${API_BASE}${path}`, {
+function apiGet(path) {
+  return apiRequest(path);
+}
+
+function apiPost(path, body) {
+  return apiRequest(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    cache: 'no-store',
+    body: JSON.stringify(body || {}),
   });
-  if (!res.ok) throw new Error(`POST ${path} 失败: ${res.status}`);
-  return res.json();
 }
 
-async function apiPatch(path, body) {
-  const res = await fetch(`${API_BASE}${path}`, {
+function apiPatch(path, body) {
+  return apiRequest(path, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    cache: 'no-store',
+    body: JSON.stringify(body || {}),
   });
-  if (!res.ok) throw new Error(`PATCH ${path} 失败: ${res.status}`);
-  return res.json();
 }
 
-async function apiDelete(path) {
-  const res = await fetch(`${API_BASE}${path}`, { method: 'DELETE', cache: 'no-store' });
-  if (!res.ok && res.status !== 204) throw new Error(`DELETE ${path} 失败: ${res.status}`);
-  return true;
+function apiDelete(path) {
+  return apiRequest(path, { method: 'DELETE' });
 }
 
-// ==================== 学习记录 API ====================
+// ==================== 数据规范化 ====================
+
+function splitTags(tags) {
+  if (Array.isArray(tags)) {
+    return tags.map(tag => String(tag).trim()).filter(Boolean);
+  }
+  if (typeof tags === 'string') {
+    return tags.split(/[,，]/).map(tag => tag.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeRecord(item) {
+  return {
+    ...item,
+    createdAt: item.created_at || item.createdAt || '',
+    startTime: item.start_time || item.startTime || '',
+  };
+}
+
+function normalizeNote(item) {
+  return {
+    ...item,
+    tagsStr: typeof item.tags === 'string' ? item.tags : splitTags(item.tags).join(','),
+    tags: splitTags(item.tags),
+    createdAt: item.created_at || item.createdAt || '',
+    updatedAt: item.updated_at || item.updatedAt || '',
+  };
+}
+
+function normalizeTask(item) {
+  return {
+    ...item,
+    dueDate: item.due_date || item.dueDate || '',
+    createdAt: item.created_at || item.createdAt || '',
+  };
+}
+
+function emptyStats() {
+  return {
+    today_total: 0,
+    week_total: 0,
+    month_total: 0,
+    streak: 0,
+    category_stats: [],
+    daily_trend: [],
+    record_count: 0,
+  };
+}
+
+// ==================== 内存缓存 ====================
+
+const Cache = {
+  records: [],
+  notes: [],
+  tasks: [],
+  stats: emptyStats(),
+  backups: [],
+  loaded: false,
+
+  async loadAll() {
+    const [records, notes, tasks, stats, backups] = await Promise.all([
+      apiGet('/records/'),
+      apiGet('/notes/'),
+      apiGet('/tasks/'),
+      apiGet('/records/stats/?days=365'),
+      apiGet('/backups/'),
+    ]);
+
+    this.records = (records || []).map(normalizeRecord);
+    this.notes = (notes || []).map(normalizeNote);
+    this.tasks = (tasks || []).map(normalizeTask);
+    this.stats = stats || emptyStats();
+    this.backups = backups || [];
+    this.loaded = true;
+  },
+
+  getRecords() { return this.records; },
+  getNotes() { return this.notes; },
+  getTasks() { return this.tasks; },
+  getStats() { return this.stats || emptyStats(); },
+  getBackups() { return this.backups; },
+
+  async refreshRecords() {
+    const [records, stats] = await Promise.all([
+      apiGet('/records/'),
+      apiGet('/records/stats/?days=365'),
+    ]);
+    this.records = (records || []).map(normalizeRecord);
+    this.stats = stats || emptyStats();
+  },
+
+  async refreshNotes() {
+    const notes = await apiGet('/notes/');
+    this.notes = (notes || []).map(normalizeNote);
+  },
+
+  async refreshTasks() {
+    const tasks = await apiGet('/tasks/');
+    this.tasks = (tasks || []).map(normalizeTask);
+  },
+
+  async refreshBackups() {
+    const backups = await apiGet('/backups/');
+    this.backups = backups || [];
+  },
+
+  async refreshAll() {
+    await this.loadAll();
+  },
+};
+
+// ==================== 学习记录 ====================
 
 const Records = {
-  async getAll() {
-    return apiGet('/records/');
+  // 以下读取方法直接读缓存，供 pages.js 同步渲染使用
+  getAll() {
+    return Cache.getRecords();
   },
 
-  async getByDate(date) {
-    return apiGet(`/records/?date=${date}`);
+  getByDate(date) {
+    return Cache.getRecords().filter(record => record.date === date);
   },
 
-  async getByDateRange(start, end) {
-    return apiGet(`/records/?start_date=${start}&end_date=${end}`);
+  getByDateRange(start, end) {
+    return Cache.getRecords().filter(record => record.date >= start && record.date <= end);
   },
 
-  async getByCategory(category) {
-    return apiGet(`/records/?category=${encodeURIComponent(category)}`);
+  getByCategory(category) {
+    return Cache.getRecords().filter(record => record.category === category);
+  },
+
+  getTodayTotal() {
+    const today = getTodayString();
+    return Cache.getRecords()
+      .filter(record => record.date === today)
+      .reduce((sum, record) => sum + Number(record.duration || 0), 0);
+  },
+
+  getWeekTotal() {
+    return Cache.getStats().week_total || 0;
+  },
+
+  getMonthTotal() {
+    return Cache.getStats().month_total || 0;
+  },
+
+  getStreak() {
+    return Cache.getStats().streak || 0;
+  },
+
+  getCategoryStats() {
+    return (Cache.getStats().category_stats || []).map(item => ({
+      name: item.category,
+      duration: item.duration || 0,
+      count: item.count || 0,
+    }));
+  },
+
+  getDailyStats(days = 30) {
+    const trend = Cache.getStats().daily_trend || [];
+    return trend.slice(-days);
   },
 
   async create(record) {
-    const newRecord = {
+    const payload = {
       date: record.date || getTodayString(),
       subject: record.subject || '',
-      duration: parseInt(record.duration) || 0,
+      duration: parseInt(record.duration, 10) || 0,
       content: record.content || '',
       category: record.category || '其他',
     };
-    return apiPost('/records/', newRecord);
+    const startTime = record.start_time || record.startTime;
+    if (startTime) payload.start_time = startTime;
+
+    const result = await apiPost('/records/', payload);
+    await Cache.refreshRecords();
+    return result;
   },
 
   async update(id, updates) {
-    return apiPatch(`/records/${id}/`, updates);
+    const payload = { ...updates };
+    if ('startTime' in payload) {
+      payload.start_time = payload.startTime;
+      delete payload.startTime;
+    }
+    if (payload.duration !== undefined) {
+      payload.duration = parseInt(payload.duration, 10) || 0;
+    }
+    const result = await apiPatch(`/records/${id}/`, payload);
+    await Cache.refreshRecords();
+    return result;
   },
 
   async delete(id) {
-    return apiDelete(`/records/${id}/`);
+    await apiDelete(`/records/${id}/`);
+    await Cache.refreshRecords();
   },
-
-  async getTodayTotal() {
-    const data = await apiGet('/records/today/');
-    return data.total;
-  },
-
-  async getWeekTotal() {
-    const data = await apiGet('/records/stats/');
-    return data.week_total;
-  },
-
-  async getMonthTotal() {
-    const data = await apiGet('/records/stats/');
-    return data.month_total;
-  },
-
-  async getStreak() {
-    const data = await apiGet('/records/stats/');
-    return data.streak;
-  },
-
-  async getStats() {
-    return apiGet('/records/stats/');
-  },
-
-  async getCategoryStats() {
-    const data = await apiGet('/records/stats/');
-    return data.category_stats.map(c => ({ name: c.category, duration: c.duration, count: c.count }));
-  },
-
-  async getDailyStats(days = 30) {
-    return apiGet(`/records/daily_stats/?days=${days}`);
-  }
 };
 
-// ==================== 笔记 API ====================
+// ==================== 学习笔记 ====================
 
 const Notes = {
-  async getAll() {
-    return apiGet('/notes/');
+  getAll() {
+    return Cache.getNotes();
   },
 
-  async getByTag(tag) {
-    return apiGet(`/notes/?tag=${encodeURIComponent(tag)}`);
+  getByTag(tag) {
+    return Cache.getNotes().filter(note => note.tags.includes(tag));
   },
 
-  async search(keyword) {
-    return apiGet(`/notes/search/?q=${encodeURIComponent(keyword)}`);
+  search(keyword) {
+    const kw = String(keyword || '').toLowerCase();
+    if (!kw) return [];
+    return Cache.getNotes().filter(note =>
+      String(note.title || '').toLowerCase().includes(kw) ||
+      String(note.content || '').toLowerCase().includes(kw) ||
+      String(note.tagsStr || '').toLowerCase().includes(kw)
+    );
+  },
+
+  getAllTags() {
+    const tags = new Set();
+    Cache.getNotes().forEach(note => note.tags.forEach(tag => tags.add(tag)));
+    return Array.from(tags);
   },
 
   async create(note) {
-    const tags = Array.isArray(note.tags) ? note.tags.join(',') : (note.tags || '');
-    return apiPost('/notes/', {
+    const result = await apiPost('/notes/', {
       title: note.title || '',
       content: note.content || '',
-      tags: tags,
+      tags: Array.isArray(note.tags) ? note.tags.join(',') : (note.tags || ''),
     });
+    await Cache.refreshNotes();
+    return result;
   },
 
   async update(id, updates) {
-    if (Array.isArray(updates.tags)) {
-      updates.tags = updates.tags.join(',');
+    const payload = { ...updates };
+    if (Array.isArray(payload.tags)) {
+      payload.tags = payload.tags.join(',');
     }
-    return apiPatch(`/notes/${id}/`, updates);
+    const result = await apiPatch(`/notes/${id}/`, payload);
+    await Cache.refreshNotes();
+    return result;
   },
 
   async delete(id) {
-    return apiDelete(`/notes/${id}/`);
+    await apiDelete(`/notes/${id}/`);
+    await Cache.refreshNotes();
   },
-
-  async getAllTags() {
-    return apiGet('/notes/all_tags/');
-  }
 };
 
-// ==================== 任务 API ====================
+// ==================== 学习任务 ====================
 
 const Tasks = {
-  async getAll() {
-    return apiGet('/tasks/');
+  getAll() {
+    return Cache.getTasks();
   },
 
-  async getPending() {
-    return apiGet('/tasks/?completed=false');
+  getPending() {
+    return Cache.getTasks().filter(task => !task.completed);
   },
 
-  async getCompleted() {
-    return apiGet('/tasks/?completed=true');
+  getCompleted() {
+    return Cache.getTasks().filter(task => task.completed);
   },
 
-  async getByPriority(priority) {
-    return apiGet(`/tasks/?priority=${priority}`);
+  getByPriority(priority) {
+    return Cache.getTasks().filter(task => task.priority === priority);
   },
 
-  async getTodayTasks() {
-    return apiGet(`/tasks/?due_date=${getTodayString()}`);
+  getTodayTasks() {
+    const today = getTodayString();
+    return Cache.getTasks().filter(task => task.dueDate === today);
+  },
+
+  getStats() {
+    const all = Cache.getTasks();
+    const completed = all.filter(task => task.completed).length;
+    return { total: all.length, completed, pending: all.length - completed };
   },
 
   async create(task) {
-    return apiPost('/tasks/', {
+    const result = await apiPost('/tasks/', {
       title: task.title || '',
       description: task.description || '',
       priority: task.priority || 'medium',
-      due_date: task.dueDate || getTodayString(),
+      due_date: task.dueDate || task.due_date || getTodayString(),
       completed: false,
     });
+    await Cache.refreshTasks();
+    return result;
   },
 
   async update(id, updates) {
-    // 字段名转换：前端 dueDate -> 后端 due_date
-    if (updates.dueDate) {
-      updates.due_date = updates.dueDate;
-      delete updates.dueDate;
+    const payload = { ...updates };
+    if ('dueDate' in payload) {
+      payload.due_date = payload.dueDate;
+      delete payload.dueDate;
     }
-    return apiPatch(`/tasks/${id}/`, updates);
+    const result = await apiPatch(`/tasks/${id}/`, payload);
+    await Cache.refreshTasks();
+    return result;
   },
 
   async delete(id) {
-    return apiDelete(`/tasks/${id}/`);
+    await apiDelete(`/tasks/${id}/`);
+    await Cache.refreshTasks();
   },
 
   async toggleComplete(id) {
-    return apiPost(`/tasks/${id}/toggle/`, {});
+    const result = await apiPost(`/tasks/${id}/toggle/`, {});
+    await Cache.refreshTasks();
+    return result;
   },
 
-  async getStats() {
-    return apiGet('/tasks/stats/');
-  }
+  async clearCompleted() {
+    const result = await apiDelete('/tasks/completed/');
+    await Cache.refreshTasks();
+    return result;
+  },
 };
 
-// ==================== 分类 API ====================
+// ==================== 分类与目标 ====================
 
 const Categories = {
   async getAll() {
@@ -278,10 +466,8 @@ const Categories = {
 
   async delete(id) {
     return apiDelete(`/categories/${id}/`);
-  }
+  },
 };
-
-// ==================== 学习目标 API ====================
 
 const Goals = {
   async getAll() {
@@ -290,20 +476,38 @@ const Goals = {
 
   async get(period) {
     const all = await this.getAll();
-    return all.find(g => g.period === period);
+    return all.find(goal => goal.period === period);
   },
 
   async set(period, targetMinutes) {
     const existing = await this.get(period);
-    if (existing) {
-      return apiPatch(`/goals/${existing.id}/`, { target_minutes: targetMinutes });
-    } else {
-      return apiPost('/goals/', { period, target_minutes: targetMinutes });
+    const result = existing
+      ? await apiPatch(`/goals/${existing.id}/`, { target_minutes: targetMinutes })
+      : await apiPost('/goals/', { period, target_minutes: targetMinutes });
+
+    // 同步本地设置，保证页面立即读取最新值
+    const key = period === 'daily' ? 'dailyGoal' : period === 'weekly' ? 'weeklyGoal' : 'monthlyGoal';
+    Settings.save({ [key]: targetMinutes });
+    return result;
+  },
+
+  async loadFromBackend() {
+    try {
+      const allGoals = await this.getAll();
+      const updates = {};
+      allGoals.forEach(goal => {
+        if (goal.period === 'daily') updates.dailyGoal = goal.target_minutes;
+        else if (goal.period === 'weekly') updates.weeklyGoal = goal.target_minutes;
+        else if (goal.period === 'monthly') updates.monthlyGoal = goal.target_minutes;
+      });
+      if (Object.keys(updates).length > 0) Settings.save(updates);
+    } catch (error) {
+      console.warn('加载后端目标失败，继续使用本地设置:', error);
     }
-  }
+  },
 };
 
-// ==================== 设置管理（前端本地）====================
+// ==================== 前端个性化设置 ====================
 
 const Settings = {
   get() {
@@ -319,482 +523,106 @@ const Settings = {
   },
 
   addCategory(category) {
-    const cats = this.getCategories();
-    if (!cats.includes(category)) {
-      cats.push(category);
-      this.save({ categories: cats });
+    const name = String(category || '').trim();
+    if (!name) return;
+    const categories = this.getCategories();
+    if (!categories.includes(name)) {
+      categories.push(name);
+      this.save({ categories });
     }
   },
 
   removeCategory(category) {
-    const cats = this.getCategories().filter(c => c !== category);
-    this.save({ categories: cats });
+    const categories = this.getCategories().filter(item => item !== category);
+    this.save({ categories });
   },
 
-  getDailyGoal() {
-    return this.get().dailyGoal || 120;
-  },
-
-  getWeeklyGoal() {
-    return this.get().weeklyGoal || 600;
-  },
-
-  getMonthlyGoal() {
-    return this.get().monthlyGoal || 2400;
-  }
+  getDailyGoal() { return this.get().dailyGoal || 120; },
+  getWeeklyGoal() { return this.get().weeklyGoal || 600; },
+  getMonthlyGoal() { return this.get().monthlyGoal || 2400; },
 };
 
-// ==================== 数据备份（前端封装）====================
+// ==================== 数据备份 ====================
 
 const Backup = {
+  /** 从后端导出全量数据，返回可直接写入 JSON 文件的对象 */
   async exportAll() {
-    const [records, notes, tasks, stats] = await Promise.all([
-      Records.getAll(),
-      Notes.getAll(),
-      Tasks.getAll(),
-      Records.getStats(),
+    const [records, notes, tasks, categories, goals] = await Promise.all([
+      apiGet('/records/'),
+      apiGet('/notes/'),
+      apiGet('/tasks/'),
+      apiGet('/categories/'),
+      apiGet('/goals/'),
     ]);
     return {
-      records, notes, tasks,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      records: records || [],
+      notes: notes || [],
+      tasks: tasks || [],
+      categories: categories || [],
+      goals: goals || [],
       settings: Settings.get(),
-      stats,
-      exportTime: new Date().toISOString()
     };
   },
 
+  /** 导入 JSON 数据（后端会整体替换对应数据集） */
   async importAll(data) {
-    // 批量导入：逐条创建（简单实现，避免重复）
-    if (data.records) {
-      for (const r of data.records) {
-        await apiPost('/records/', {
-          date: r.date,
-          subject: r.subject,
-          duration: r.duration,
-          content: r.content || '',
-          category: r.category || '其他',
-        });
-      }
+    const payload = {};
+    if ('records' in data || 'studyRecords' in data) {
+      payload.records = data.records || data.studyRecords || [];
     }
-    if (data.notes) {
-      for (const n of data.notes) {
-        await apiPost('/notes/', {
-          title: n.title,
-          content: n.content,
-          tags: Array.isArray(n.tags) ? n.tags.join(',') : (n.tags || ''),
-        });
-      }
-    }
-    if (data.tasks) {
-      for (const t of data.tasks) {
-        await apiPost('/tasks/', {
-          title: t.title,
-          description: t.description || '',
-          priority: t.priority || 'medium',
-          due_date: t.due_date || t.dueDate || getTodayString(),
-          completed: t.completed || false,
-        });
-      }
-    }
-    if (data.settings) {
-      Settings.save(data.settings);
-    }
+    if ('notes' in data) payload.notes = data.notes || [];
+    if ('tasks' in data) payload.tasks = data.tasks || [];
+    if ('categories' in data) payload.categories = data.categories || [];
+    if ('goals' in data) payload.goals = data.goals || [];
+
+    const result = await apiPost('/backups/import/', { data: payload, confirm: true });
+    if (data.settings) Settings.save(data.settings);
+    await Cache.refreshAll();
+    return result;
   },
 
-  createSnapshot(name) {
-    // 简化为前端 localStorage 备份（仅设置）
-    const backups = load('st_backups', []);
-    backups.unshift({
-      id: generateId(),
-      name: name || `备份 ${new Date().toLocaleString('zh-CN')}`,
-      createdAt: Date.now()
-    });
-    save('st_backups', backups.slice(0, 20));
-    return backups[0];
+  /** 创建后端快照 */
+  async createSnapshot(name) {
+    const result = await apiPost('/backups/create/', { name: name || '' });
+    await Cache.refreshBackups();
+    return result;
   },
 
   getBackups() {
-    return load('st_backups', []);
+    return Cache.getBackups();
   },
 
-  deleteBackup(id) {
-    const backups = this.getBackups().filter(b => b.id !== id);
-    save('st_backups', backups);
+  async restoreBackup(id) {
+    const result = await apiPost(`/backups/${id}/restore/`, { confirm: true });
+    await Cache.refreshAll();
+    return result;
   },
 
-  clearAll() {
-    ['st_settings', 'st_backups', 'st_search_history', 'st_import_history'].forEach(key =>
-      localStorage.removeItem(key)
-    );
-  }
-};
-
-// ==================== 兼容性：为异步 API 提供同步降级 ====================
-// 由于原 pages.js 中大量使用同步调用，这里提供一个缓存层
-// 页面首次加载时预取数据到内存缓存，后续操作直接更新缓存
-
-// 原始异步 API（保留引用，避免被同步覆盖后无法调用）
-const _api = {
-  async getAllRecords() {
-    const res = await apiGet('/records/');
-    return Array.isArray(res) ? res : (res.results || []);
-  },
-  async getAllNotes() {
-    const res = await apiGet('/notes/');
-    return Array.isArray(res) ? res : (res.results || []);
-  },
-  async getAllTasks() {
-    const res = await apiGet('/tasks/');
-    return Array.isArray(res) ? res : (res.results || []);
-  },
-  async getStats() { return apiGet('/records/stats/'); },
-};
-
-const Cache = {
-  records: [],
-  notes: [],
-  tasks: [],
-  stats: null,
-  loaded: false,
-
-  async loadAll() {
-    try {
-      const [records, notes, tasks, stats] = await Promise.all([
-        _api.getAllRecords(),
-        _api.getAllNotes(),
-        _api.getAllTasks(),
-        _api.getStats(),
-      ]);
-      this.records = records;
-      this.notes = notes.map(n => ({
-        ...n,
-        tagsStr: n.tags,
-        tags: typeof n.tags === 'string' ? n.tags.split(',').map(t => t.trim()).filter(Boolean) : (n.tags || [])
-      }));
-      this.tasks = tasks.map(t => ({ ...t, dueDate: t.due_date }));
-      this.stats = stats;
-      this.loaded = true;
-    } catch (e) {
-      console.error('数据加载失败，请确认后端服务已启动:', e);
-      this.loaded = false;
-      throw e;
-    }
+  async deleteBackup(id) {
+    await apiDelete(`/backups/${id}/`);
+    await Cache.refreshBackups();
   },
 
-  // 同步读取缓存数据（供 pages.js 使用）
-  getRecords() { return this.records; },
-  getNotes() { return this.notes; },
-  getTasks() { return this.tasks; },
-  getStats() { return this.stats; },
+  /** 清空后端学习记录、笔记、任务，并清除本地设置 */
+  async clearAll() {
+    const [records, notes, tasks] = await Promise.all([
+      apiGet('/records/'),
+      apiGet('/notes/'),
+      apiGet('/tasks/'),
+    ]);
 
-  // 刷新单个缓存（直接调用原始 API，避免死循环）
-  async refreshRecords() {
-    const res = await _api.getAllRecords();
-    this.records = res;
-    this.stats = await _api.getStats();
-  },
+    await Promise.all([
+      ...(records || []).map(item => apiDelete(`/records/${item.id}/`)),
+      ...(notes || []).map(item => apiDelete(`/notes/${item.id}/`)),
+      ...(tasks || []).map(item => apiDelete(`/tasks/${item.id}/`)),
+    ]);
 
-  async refreshNotes() {
-    const res = await _api.getAllNotes();
-    this.notes = res.map(n => ({
-      ...n,
-      tagsStr: n.tags,
-      tags: typeof n.tags === 'string' ? n.tags.split(',').map(t => t.trim()).filter(Boolean) : (n.tags || [])
-    }));
-  },
-
-  async refreshTasks() {
-    const res = await _api.getAllTasks();
-    this.tasks = res.map(t => ({ ...t, dueDate: t.due_date }));
-  },
-
-  async refreshAll() {
-    await this.loadAll();
-  }
-};
-
-// ==================== 同步包装层（兼容旧 pages.js 调用）====================
-// 将异步 API 包装为同步返回（从缓存读取），写入操作仍为异步
-
-// 重写 Records/Notes/Tasks 的同步读取方法（返回缓存）
-Records._syncGetAll = function() { return Cache.getRecords(); };
-Records._syncGetByDate = function(date) {
-  return Cache.getRecords().filter(r => r.date === date);
-};
-Records._syncGetByDateRange = function(start, end) {
-  return Cache.getRecords().filter(r => r.date >= start && r.date <= end);
-};
-Records._syncGetByCategory = function(category) {
-  return Cache.getRecords().filter(r => r.category === category);
-};
-Records._syncGetTodayTotal = function() {
-  const today = getTodayString();
-  return Cache.getRecords().filter(r => r.date === today).reduce((s, r) => s + r.duration, 0);
-};
-Records._syncGetWeekTotal = function() { return Cache.getStats()?.week_total || 0; };
-Records._syncGetMonthTotal = function() { return Cache.getStats()?.month_total || 0; };
-Records._syncGetStreak = function() { return Cache.getStats()?.streak || 0; };
-Records._syncGetCategoryStats = function() {
-  return (Cache.getStats()?.category_stats || []).map(c => ({
-    name: c.category, duration: c.duration
-  }));
-};
-Records._syncGetDailyStats = function(days = 30) {
-  return (Cache.getStats()?.daily_trend || []).slice(-days);
-};
-
-Notes._syncGetAll = function() { return Cache.getNotes(); };
-Notes._syncGetByTag = function(tag) {
-  return Cache.getNotes().filter(n => {
-    const tags = typeof n.tags === 'string' ? n.tags.split(',').map(t => t.trim()) : (n.tags || []);
-    return tags.includes(tag);
-  });
-};
-Notes._syncSearch = function(keyword) {
-  const kw = keyword.toLowerCase();
-  return Cache.getNotes().filter(n =>
-    n.title.toLowerCase().includes(kw) ||
-    n.content.toLowerCase().includes(kw) ||
-    (n.tags || '').toLowerCase().includes(kw)
-  );
-};
-Notes._syncGetAllTags = function() {
-  const tags = new Set();
-  Cache.getNotes().forEach(n => {
-    const tagList = typeof n.tags === 'string' ? n.tags.split(',') : (n.tags || []);
-    tagList.forEach(t => t.trim() && tags.add(t.trim()));
-  });
-  return Array.from(tags);
-};
-
-Tasks._syncGetAll = function() { return Cache.getTasks(); };
-Tasks._syncGetPending = function() { return Cache.getTasks().filter(t => !t.completed); };
-Tasks._syncGetCompleted = function() { return Cache.getTasks().filter(t => t.completed); };
-Tasks._syncGetByPriority = function(priority) {
-  return Cache.getTasks().filter(t => t.priority === priority);
-};
-Tasks._syncGetTodayTasks = function() {
-  const today = getTodayString();
-  return Cache.getTasks().filter(t => t.due_date === today);
-};
-Tasks._syncGetStats = function() {
-  const all = Cache.getTasks();
-  const completed = all.filter(t => t.completed).length;
-  return { total: all.length, completed, pending: all.length - completed };
-};
-
-// ==================== 覆盖原同步方法（保持 pages.js 不变）====================
-
-// 覆盖 Records 同步方法
-Records.getAll = function() { return this._syncGetAll(); };
-Records.getByDate = function(date) { return this._syncGetByDate(date); };
-Records.getByDateRange = function(start, end) { return this._syncGetByDateRange(start, end); };
-Records.getByCategory = function(cat) { return this._syncGetByCategory(cat); };
-Records.getTodayTotal = function() { return this._syncGetTodayTotal(); };
-Records.getWeekTotal = function() { return this._syncGetWeekTotal(); };
-Records.getMonthTotal = function() { return this._syncGetMonthTotal(); };
-Records.getStreak = function() { return this._syncGetStreak(); };
-Records.getCategoryStats = function() { return this._syncGetCategoryStats(); };
-Records.getDailyStats = function(days) { return this._syncGetDailyStats(days); };
-
-// Records 写操作改为异步 + 刷新缓存
-const _origRecordCreate = Records.create.bind(Records);
-Records.create = async function(record) {
-  const result = await _origRecordCreate(record);
-  await Cache.refreshRecords();
-  return result;
-};
-const _origRecordDelete = Records.delete.bind(Records);
-Records.delete = async function(id) {
-  await _origRecordDelete(id);
-  await Cache.refreshRecords();
-};
-
-// 覆盖 Notes 同步方法
-Notes.getAll = function() { return this._syncGetAll(); };
-Notes.getByTag = function(tag) { return this._syncGetByTag(tag); };
-Notes.search = function(keyword) { return this._syncSearch(keyword); };
-Notes.getAllTags = function() { return this._syncGetAllTags(); };
-
-const _origNoteCreate = Notes.create.bind(Notes);
-Notes.create = async function(note) {
-  const result = await _origNoteCreate(note);
-  await Cache.refreshNotes();
-  return result;
-};
-const _origNoteDelete = Notes.delete.bind(Notes);
-Notes.delete = async function(id) {
-  await _origNoteDelete(id);
-  await Cache.refreshNotes();
-};
-
-// 覆盖 Tasks 同步方法
-Tasks.getAll = function() { return this._syncGetAll(); };
-Tasks.getPending = function() { return this._syncGetPending(); };
-Tasks.getCompleted = function() { return this._syncGetCompleted(); };
-Tasks.getByPriority = function(priority) { return this._syncGetByPriority(priority); };
-Tasks.getTodayTasks = function() { return this._syncGetTodayTasks(); };
-Tasks.getStats = function() { return this._syncGetStats(); };
-
-const _origTaskCreate = Tasks.create.bind(Tasks);
-Tasks.create = async function(task) {
-  const result = await _origTaskCreate(task);
-  await Cache.refreshTasks();
-  return result;
-};
-const _origTaskDelete = Tasks.delete.bind(Tasks);
-Tasks.delete = async function(id) {
-  await _origTaskDelete(id);
-  await Cache.refreshTasks();
-};
-const _origTaskToggle = Tasks.toggleComplete.bind(Tasks);
-Tasks.toggleComplete = async function(id) {
-  const result = await _origTaskToggle(id);
-  await Cache.refreshTasks();
-  return result;
-};
-
-// ==================== 编辑操作包装（更新后刷新缓存）====================
-
-const _origRecordUpdate = Records.update.bind(Records);
-Records.update = async function(id, updates) {
-  const result = await _origRecordUpdate(id, updates);
-  await Cache.refreshRecords();
-  return result;
-};
-
-const _origNoteUpdate = Notes.update.bind(Notes);
-Notes.update = async function(id, updates) {
-  const result = await _origNoteUpdate(id, updates);
-  await Cache.refreshNotes();
-  return result;
-};
-
-const _origTaskUpdate = Tasks.update.bind(Tasks);
-Tasks.update = async function(id, updates) {
-  const result = await _origTaskUpdate(id, updates);
-  await Cache.refreshTasks();
-  return result;
-};
-
-// ==================== 学习目标后端同步 ====================
-
-const _origGoalSet = Goals.set.bind(Goals);
-Goals.set = async function(period, targetMinutes) {
-  const result = await _origGoalSet(period, targetMinutes);
-  // 同步更新本地缓存，保证页面立即读取最新值
-  const key = period === 'daily' ? 'dailyGoal' : period === 'weekly' ? 'weeklyGoal' : 'monthlyGoal';
-  Settings.save({ [key]: targetMinutes });
-  return result;
-};
-
-Goals.loadFromBackend = async function() {
-  try {
-    const allGoals = await apiGet('/goals/');
-    const updates = {};
-    for (const g of allGoals) {
-      if (g.period === 'daily') updates.dailyGoal = g.target_minutes;
-      else if (g.period === 'weekly') updates.weeklyGoal = g.target_minutes;
-      else if (g.period === 'monthly') updates.monthlyGoal = g.target_minutes;
-    }
-    if (Object.keys(updates).length > 0) {
-      Settings.save(updates);
-    }
-  } catch (e) {
-    console.warn('加载后端目标数据失败，使用本地设置:', e);
-  }
-};
-
-// ==================== 初始化（加载示例数据）====================
-
-async function initDemoData() {
-  // 检查数据库是否已有数据
-  try {
-    const stats = await apiGet('/records/stats/');
-    if (stats.record_count > 0) {
-      // 数据库已有数据，跳过初始化
-      await Cache.loadAll();
-      return;
-    }
-  } catch (e) {
-    console.error('检查数据失败:', e);
-  }
-
-  // 数据库为空，生成示例数据
-  const categories = DEFAULT_CATEGORIES;
-  const subjects = [
-    'JavaScript 高级程序设计', 'Vue3 组合式 API', 'English Reading',
-    '算法与数据结构', '设计模式', 'TypeScript 基础',
-    'React Hooks', 'Python 数据分析', 'CSS Grid 布局',
-    'Node.js 服务端开发'
-  ];
-
-  // 生成过去 30 天的学习记录
-  const today = new Date();
-  const createPromises = [];
-  for (let i = 0; i < 30; i++) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split('T')[0];
-    const count = Math.floor(Math.random() * 4) + 1;
-    for (let j = 0; j < count; j++) {
-      createPromises.push(
-        apiPost('/records/', {
-          date: dateStr,
-          subject: subjects[Math.floor(Math.random() * subjects.length)],
-          duration: [30, 45, 60, 90, 120][Math.floor(Math.random() * 5)],
-          content: '学习内容记录示例...',
-          category: categories[Math.floor(Math.random() * categories.length)]
-        })
-      );
-    }
-  }
-  await Promise.all(createPromises);
-
-  // 生成示例笔记
-  const noteSamples = [
-    { title: 'JavaScript 闭包详解', content: '闭包是指有权访问另一个函数作用域中的变量的函数...', tags: ['编程', 'JavaScript'] },
-    { title: 'Vue3 Composition API 最佳实践', content: '使用 setup 函数和组合式函数来组织代码逻辑...', tags: ['编程', 'Vue'] },
-    { title: '英语阅读理解技巧', content: '先读题目再读文章，抓住关键词定位答案...', tags: ['英语'] },
-    { title: '快速排序算法实现', content: '选择一个基准值，将数组分为两部分...', tags: ['编程', '算法'] },
-    { title: '设计原则：单一职责', content: '一个类应该只有一个引起它变化的原因...', tags: ['编程', '设计模式'] },
-    { title: 'CSS 现代布局指南', content: 'Flexbox 和 Grid 是目前最主流的布局方案...', tags: ['编程', 'CSS'] },
-    { title: 'React 状态管理对比', content: 'useState、useReducer、Context、Redux 的使用场景...', tags: ['编程', 'React'] },
-    { title: '如何高效阅读技术文档', content: '先浏览目录结构，带着问题去查找答案...', tags: ['阅读', '学习方法'] }
-  ];
-  for (const n of noteSamples) {
-    await apiPost('/notes/', {
-      title: n.title,
-      content: n.content,
-      tags: n.tags.join(',')
+    ['st_settings', 'st_backups', 'st_search_history', 'st_import_history'].forEach(key => {
+      localStorage.removeItem(key);
     });
-  }
 
-  // 生成示例任务
-  const taskSamples = [
-    { title: '完成 Vue Router 章节学习', description: '阅读官方文档并完成示例代码', priority: 'high', dueDate: getTodayString() },
-    { title: '整理本周学习笔记', description: '将分散的笔记统一归档到资料库', priority: 'medium', dueDate: getTodayString() },
-    { title: '完成算法练习题 5 道', description: 'LeetCode 简单难度', priority: 'high', dueDate: getTodayString() },
-    { title: '阅读《JavaScript 高级程序设计》第 3 章', description: '', priority: 'medium', dueDate: getTodayString() },
-    { title: '复习上周英语单词', description: '使用 Anki 复习 50 个单词', priority: 'low', dueDate: getTodayString() },
-    { title: '搭建个人博客项目', description: '使用 Next.js 搭建并部署到 Vercel', priority: 'high', dueDate: getTomorrowString() },
-    { title: '学习 TypeScript 泛型', description: '理解泛型的基本用法和约束', priority: 'medium', dueDate: getTomorrowString() }
-  ];
-  for (const t of taskSamples) {
-    await apiPost('/tasks/', {
-      title: t.title,
-      description: t.description,
-      priority: t.priority,
-      due_date: t.dueDate,
-      completed: false
-    });
-  }
-
-  // 标记第一个任务为已完成
-  const allTasks = await Tasks.getAll();
-  if (allTasks.length > 0) {
-    await Tasks.toggleComplete(allTasks[0].id);
-  }
-
-  // 加载缓存
-  await Cache.loadAll();
-}
+    await Cache.refreshAll();
+  },
+};
