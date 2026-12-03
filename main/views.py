@@ -101,7 +101,7 @@ def _export_payload():
         'version': 1,
         'exported_at': timezone.now().isoformat(),
         'records': StudyRecordSerializer(StudyRecord.objects.all(), many=True).data,
-        'notes': StudyNoteSerializer(StudyNoteSerializer(StudyNote.objects.all(), many=True)).data,
+        'notes': StudyNoteSerializer(StudyNote.objects.all(), many=True).data,
         'tasks': StudyTaskSerializer(StudyTask.objects.all(), many=True).data,
         'categories': StudyCategorySerializer(StudyCategory.objects.all(), many=True).data,
         'goals': StudyGoalSerializer(StudyGoal.objects.all(), many=True).data,
