@@ -61,10 +61,15 @@ Study-Log/
 │   │       ├── app.js
 │   │       ├── router.js
 │   │       ├── pages-home.js
+│   │       ├── pages-today.js
+│   │       ├── pages-calendar.js
 │   │       ├── pages-stats.js
 │   │       ├── pages-notes.js
+│   │       ├── pages-search.js
 │   │       ├── pages-tasks.js
-│   │       ├── pages-backup-settings.js
+│   │       ├── pages-backup.js
+│   │       ├── pages-settings.js
+│   │       ├── pages-edit.js
 │   │       └── data.js
 │   ├── package.json
 │   ├── package-lock.json
@@ -172,7 +177,7 @@ study-tracker 是原生 JS，不需要构建。`frontend/study-tracker/index.htm
 
 ### 页面脚本
 
-`pages-home.js`、`pages-stats.js`、`pages-notes.js`、`pages-tasks.js`、`pages-backup-settings.js` 由原 `pages.js` 按功能拆分，按 `index.html` 中的顺序加载，共享全局函数。
+`pages.js` 已按功能拆分为 10 个页面脚本：`pages-home.js`、`pages-today.js`、`pages-calendar.js`、`pages-stats.js`、`pages-notes.js`、`pages-search.js`、`pages-tasks.js`、`pages-backup.js`、`pages-settings.js`、`pages-edit.js`，按 `index.html` 中的顺序加载，共享全局函数。
 
 - 页面渲染函数按 hash 路由切换。
 - 今日时间线读取 `startTime`，未填写归入“未标注时段”。
@@ -195,7 +200,7 @@ Router.init()
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
-|------|--------|------|
+|------|------|------|
 | `SECRET_KEY` | 开发内置值 | `DEBUG=False` 时必填，缺失会抛 `ImproperlyConfigured` |
 | `DEBUG` | `True` | 生产设为 `False` |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | 逗号分隔 |

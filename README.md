@@ -63,11 +63,16 @@ Study-Log/
 │   │   └── js/
 │   │       ├── app.js               # 初始化、事件绑定、错误页
 │   │       ├── router.js            # hash 路由
-│   │       ├── pages-home.js        # 首页 / 今日学习 / 日历
+│   │       ├── pages-home.js        # 首页
+│   │       ├── pages-today.js       # 今日学习
+│   │       ├── pages-calendar.js    # 日历视图
 │   │       ├── pages-stats.js       # 数据统计
-│   │       ├── pages-notes.js       # 笔记资料库 / 全局检索
+│   │       ├── pages-notes.js       # 笔记资料库
+│   │       ├── pages-search.js      # 全局检索
 │   │       ├── pages-tasks.js       # 计划任务
-│   │       ├── pages-backup-settings.js  # 数据备份 / 设置 / 编辑弹窗
+│   │       ├── pages-backup.js      # 数据备份
+│   │       ├── pages-settings.js    # 设置
+│   │       ├── pages-edit.js        # 编辑弹窗
 │   │       └── data.js              # API 封装、缓存、日期与备份逻辑
 │   ├── package.json
 │   ├── package-lock.json
