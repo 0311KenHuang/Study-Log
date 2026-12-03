@@ -12,6 +12,8 @@ class StudyRecord(models.Model):
 
     # 学习日期
     date = models.DateField(verbose_name='学习日期', db_index=True)
+    # 开始时间（可选，用于今日时间线与时段分布）
+    start_time = models.TimeField(null=True, blank=True, verbose_name='开始时间')
     # 学习主题/科目名称
     subject = models.CharField(max_length=200, verbose_name='学习主题')
     # 学习时长（分钟）
