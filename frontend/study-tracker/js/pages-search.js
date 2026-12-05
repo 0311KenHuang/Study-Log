@@ -27,7 +27,7 @@ function renderSearch() {
     localStorage.setItem('st_search_history', JSON.stringify(newHistory));
 
     if (type === 'all' || type === 'records') {
-      let recs = Records.getAll().filter(r =>
+      let recs = Records.getScoped().filter(r =>
         r.subject.includes(keyword) || (r.content && r.content.includes(keyword)) || r.category.includes(keyword)
       );
       // 高级筛选：日期范围
@@ -67,9 +67,11 @@ function renderSearch() {
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">检索查询</h1>
-        <p class="text-sm text-coffee-300 mt-1">全局搜索学习记录、笔记和任务</p>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">搜索</h1>
+        <p class="text-sm text-coffee-300 mt-1">${Settings.isKaoyanMode() ? '考研模式：记录结果只包含计入考研的时间' : '全局搜索学习记录、笔记和任务'}</p>
       </div>
+
+      ${UI.modeNotice()}
 
       <!-- 搜索区 -->
       <div class="card p-5 mb-6">

@@ -1,4 +1,5 @@
-function renderToday() {
+﻿function renderToday() {
+  const isKaoyan = Settings.isKaoyanMode();
   const today = getTodayString();
   const records = Records.getByDate(today);
   const total = Records.getTodayTotal();
@@ -42,45 +43,60 @@ function renderToday() {
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">今日学习</h1>
-        <p class="text-sm text-coffee-300 mt-1">${today} · 记录每一刻进步</p>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">记录</h1>
+        <p class="text-sm text-coffee-300 mt-1">${today} · ${isKaoyan ? '只看计入考研的投入' : '记录每一刻进步'}</p>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- 左侧：录入表单 + 统计 -->
-        <div class="space-y-6">
-          <!-- 录入表单 -->
-          <div class="card p-5">
-            <h2 class="text-sm font-medium text-coffee-700 mb-4">添加学习记录</h2>
-            <form id="today-record-form" class="space-y-3">
-              <div>
-                <label class="block text-xs text-coffee-300 mb-1.5">学习内容</label>
-                <input type="text" name="subject" placeholder="例如：JavaScript 闭包学习" class="input-field" required>
-              </div>
-              <div class="grid grid-cols-3 gap-3">
-                <div>
-                  <label class="block text-xs text-coffee-300 mb-1.5">分类</label>
-                  <select name="category" class="input-field">
-                    ${categories.map(c => `<option value="${c}">${c}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-xs text-coffee-300 mb-1.5">开始时间</label>
-                  <input type="time" name="start_time" class="input-field">
-                </div>
-                <div>
-                  <label class="block text-xs text-coffee-300 mb-1.5">时长（分钟）</label>
-                  <input type="number" name="duration" placeholder="60" class="input-field" min="1" required>
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs text-coffee-300 mb-1.5">详细内容</label>
-                <textarea name="content" rows="3" placeholder="记录学习要点、心得..." class="input-field resize-none"></textarea>
-              </div>
-              <button type="submit" class="btn btn-primary w-full">添加记录</button>
-            </form>
-          </div>
+      ${UI.modeNotice()}
 
+      ${QuickCapture.render({ heading: '记下这一段', note: '选时长 → 记下' })}
+
+      <details class="legacy-record-entry">
+        <summary><span>详细表单</span><small>需要逐项填写时使用</small></summary>
+        <div class="card legacy-record-card">
+          <form id="today-record-form" class="legacy-record-form space-y-3">
+            <div>
+              <label class="block text-xs text-coffee-300 mb-1.5">学习内容</label>
+              <input type="text" name="subject" placeholder="例如：JavaScript 闭包学习" class="input-field" required>
+            </div>
+            <div class="grid grid-cols-3 gap-3 legacy-record-grid">
+              <div>
+                <label class="block text-xs text-coffee-300 mb-1.5">分类</label>
+                <select name="category" class="input-field">
+                  ${categories.map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs text-coffee-300 mb-1.5">开始时间</label>
+                <input type="time" name="start_time" class="input-field">
+              </div>
+              <div>
+                <label class="block text-xs text-coffee-300 mb-1.5">时长（分钟）</label>
+                <input type="number" name="duration" placeholder="60" class="input-field" min="1" required>
+              </div>
+            </div>
+            <label class="kaoyan-check">
+              <input type="hidden" name="kaoyan" value="0">
+              <input type="checkbox" name="kaoyan" value="1" ${isKaoyan ? 'checked' : ''}>
+              <span class="kaoyan-check-box" aria-hidden="true"></span>
+              <span class="kaoyan-check-copy">
+                <strong>计入考研</strong>
+                <small>勾选后，这条记录会出现在考研模式里</small>
+              </span>
+            </label>
+            <div>
+              <label class="block text-xs text-coffee-300 mb-1.5">详细内容</label>
+              <textarea name="content" rows="3" placeholder="记录学习要点、心得..." class="input-field resize-none"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">添加记录</button>
+          </form>
+        </div>
+      </details>
+
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- 左侧：今日统计 -->
+        <div class="space-y-6">
           <!-- 今日统计 -->
           <div class="card p-5">
             <h2 class="text-sm font-medium text-coffee-700 mb-4">今日统计</h2>
@@ -150,7 +166,7 @@ function renderToday() {
                     <div class="ml-4 pl-3 border-l-2 border-cream-400 space-y-2">
                       ${group.records.map(r => `
                         <div class="flex items-center gap-2 text-xs">
-                          <span class="tag tag-cafe">${r.category}</span>
+                          <span class="tag tag-cafe">${r.category}</span>${r.kaoyan ? '<span class="tag tag-kaoyan">考研</span>' : ''}
                           <span class="text-coffee-700">${r.subject}</span>
                           <span class="text-coffee-300 ml-auto">${formatDuration(r.duration)}</span>
                         </div>
@@ -173,7 +189,7 @@ function renderToday() {
               <div class="empty-state">
                 <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 <p class="text-sm">今日还没有学习记录</p>
-                <p class="text-xs mt-1">在左侧表单中添加你的第一条记录</p>
+                <p class="text-xs mt-1">在上方快速记录条里记下第一段</p>
               </div>
             ` : `
               <div class="divide-y divide-cream-200">
@@ -182,7 +198,7 @@ function renderToday() {
                     <div class="flex items-start justify-between">
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-2 mb-1">
-                          <span class="tag tag-cafe">${r.category}</span>
+                          <span class="tag tag-cafe">${r.category}</span>${r.kaoyan ? '<span class="tag tag-kaoyan">考研</span>' : ''}
                           <span class="text-sm font-medium text-coffee-700">${r.subject}</span>
                         </div>
                         ${r.content ? `<p class="text-xs text-coffee-300 mt-1 line-clamp-2">${r.content}</p>` : ''}
@@ -190,6 +206,7 @@ function renderToday() {
                       <div class="flex items-center gap-3 ml-4 shrink-0">
                         <span class="text-xs text-coffee-300">${formatDuration(r.duration)}</span>
                         <div class="flex items-center gap-1">
+                          <button onclick="toggleRecordKaoyan('${r.id}')" class="kaoyan-pin ${r.kaoyan ? 'is-on' : ''}" title="${r.kaoyan ? '取消考研标记' : '标记为考研'}" aria-label="${r.kaoyan ? '取消考研标记' : '标记为考研'}" aria-pressed="${r.kaoyan ? 'true' : 'false'}">研</button>
                           <button onclick="editRecord('${r.id}')" class="opacity-0 group-hover:opacity-100 text-coffee-300 hover:text-clay-500 transition-opacity" title="编辑">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"/></svg>
                           </button>

@@ -26,6 +26,9 @@ async function initApp() {
     // 绑定表单事件
     bindEvents();
 
+    // 顶栏专注计时器（跨页面保留状态）
+    if (window.QuickCapture) QuickCapture.initTimer();
+
     // 启动路由
     Router.init();
 
@@ -68,19 +71,18 @@ function bindEvents() {
     if (form.id === 'search-form') return;
 
     e.preventDefault();
+
+    // 快速记录条由 QuickCapture 统一处理（时间联动、默认标题、保存反馈）
+    if (form.matches('[data-quick-capture]')) {
+      await QuickCapture.save(form);
+      return;
+    }
+
     const formData = new FormData(form);
     const data = Object.fromEntries(formData.entries());
 
     try {
-      // 首页快速记录表单
-      if (form.id === 'quick-record-form') {
-        await Records.create(data);
-        form.reset();
-        Router.navigate();
-        return;
-      }
-
-      // 今日学习记录表单
+      // 旧详细表单：保留给需要逐项填写的场景
       if (form.id === 'today-record-form') {
         await Records.create(data);
         form.reset();

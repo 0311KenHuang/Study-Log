@@ -1,19 +1,36 @@
-// ==================== 4. 数据统计 ====================
+// ==================== 4. 学习轨迹 ====================
+// 只保留“看懂节奏”所需的核心图表，把明细表格收起来，突出可视化学习
 function renderStats() {
-  const dailyStats = Records.getDailyStats(14);
-  const dailyStats30 = Records.getDailyStats(30);
-  const categoryStats = Records.getCategoryStats();
-  const allRecords = Records.getAll();
-  const totalDuration = allRecords.reduce((s, r) => s + r.duration, 0);
-  const totalRecords = allRecords.length;
-  const uniqueDays = [...new Set(allRecords.map(r => r.date))].length;
-  const avgDaily = Math.round(totalDuration / Math.max(uniqueDays, 1));
+  const isKaoyan = Settings.isKaoyanMode();
   const goal = Settings.getDailyGoal();
+  const todayStr = getTodayString();
+  const dailyStats = Records.getDailyStats(14);
+  const allRecords = Records.getScoped();
 
-  const maxDaily = Math.max(...dailyStats.map(d => d.duration), 1);
-  const maxDaily30 = Math.max(...dailyStats30.map(d => d.duration), 1);
+  // 近 14 天摘要：和趋势图使用同一时间口径
+  const total14 = dailyStats.reduce((sum, day) => sum + Number(day.duration || 0), 0);
+  const avg14 = Math.round(total14 / Math.max(dailyStats.length, 1));
+  const goalDays14 = dailyStats.filter(day => day.duration >= goal).length;
 
-  // === 本周 vs 上周对比 ===
+  // 动态刻度：至少比最高柱和目标线多留一档，避免柱子顶到图表边缘
+  const maxDaily = Math.max(...dailyStats.map(day => Number(day.duration || 0)), goal, 1);
+  const axisStep = maxDaily > 360 ? 120 : 60;
+  const axisMax = Math.max(
+    axisStep * Math.ceil((maxDaily + 1) / axisStep),
+    goal + axisStep
+  );
+  const axisTicks = [];
+  for (let value = 0; value <= axisMax; value += axisStep) {
+    axisTicks.push({ value, bottom: (value / axisMax) * 100 });
+  }
+  const goalBottom = (goal / axisMax) * 100;
+
+  const totalDuration = allRecords.reduce((sum, record) => sum + record.duration, 0);
+  const uniqueDays = [...new Set(allRecords.map(record => record.date))].length;
+  const avgDaily = Math.round(totalDuration / Math.max(uniqueDays, 1));
+  const streak = Records.getStreak();
+
+  // === 本周 vs 上周 ===
   const now = new Date();
   const todayDow = now.getDay() || 7;
   const thisMonday = new Date(now);
@@ -32,18 +49,17 @@ function renderStats() {
 
   const thisWeekRecords = Records.getByDateRange(thisWeekStart, thisWeekEnd);
   const lastWeekRecords = Records.getByDateRange(lastWeekStart, lastWeekEnd);
-  const thisWeekTotal = thisWeekRecords.reduce((s, r) => s + r.duration, 0);
-  const lastWeekTotal = lastWeekRecords.reduce((s, r) => s + r.duration, 0);
-  const thisWeekDays = [...new Set(thisWeekRecords.map(r => r.date))].length;
-  const lastWeekDays = [...new Set(lastWeekRecords.map(r => r.date))].length;
+  const thisWeekTotal = thisWeekRecords.reduce((sum, record) => sum + record.duration, 0);
+  const lastWeekTotal = lastWeekRecords.reduce((sum, record) => sum + record.duration, 0);
+  const thisWeekDays = [...new Set(thisWeekRecords.map(record => record.date))].length;
+  const lastWeekDays = [...new Set(lastWeekRecords.map(record => record.date))].length;
   const thisWeekAvg = thisWeekDays > 0 ? Math.round(thisWeekTotal / thisWeekDays) : 0;
   const lastWeekAvg = lastWeekDays > 0 ? Math.round(lastWeekTotal / lastWeekDays) : 0;
+  const weekTotalChange = lastWeekTotal > 0
+    ? Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100)
+    : (thisWeekTotal > 0 ? 100 : 0);
 
-  // 环比变化
-  const weekTotalChange = lastWeekTotal > 0 ? Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100) : (thisWeekTotal > 0 ? 100 : 0);
-  const weekDaysChange = lastWeekDays > 0 ? Math.round(((thisWeekDays - lastWeekDays) / lastWeekDays) * 100) : (thisWeekDays > 0 ? 100 : 0);
-
-  // === 目标达成率统计 ===
+  // === 目标达成率 ===
   function goalReachRate(days) {
     const stats = Records.getDailyStats(days);
     const reached = stats.filter(d => d.duration >= goal).length;
@@ -53,348 +69,287 @@ function renderStats() {
   const goal14 = goalReachRate(14);
   const goal30 = goalReachRate(30);
 
-  // === 学习记录最多的5天 ===
-  const dailyDurationMap = {};
-  allRecords.forEach(r => {
-    dailyDurationMap[r.date] = (dailyDurationMap[r.date] || 0) + r.duration;
+  // === 近 14 天分类去向 ===
+  // 分类图和趋势图保持同一口径，避免一个看最近 14 天、一个看全部记录
+  const rangeStart = dailyStats.length > 0 ? dailyStats[0].date : todayStr;
+  const recentRecords = allRecords.filter(record => record.date >= rangeStart && record.date <= todayStr);
+  const categoryMap = new Map();
+  recentRecords.forEach(record => {
+    const name = record.category || '其他';
+    categoryMap.set(name, (categoryMap.get(name) || 0) + Number(record.duration || 0));
   });
-  const top5Days = Object.entries(dailyDurationMap)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
-  const top5Max = top5Days.length > 0 ? top5Days[0][1] : 1;
+  const recentCategoryStats = [...categoryMap.entries()]
+    .map(([name, duration]) => ({ name, duration }))
+    .filter(item => item.duration > 0)
+    .sort((a, b) => b.duration - a.duration);
 
-  // === 各分类月度对比 ===
-  const thisMonthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-  const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastMonthEndDate = new Date(now.getFullYear(), now.getMonth(), 0); // 上月最后一天
-  const lastMonthStart = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}-01`;
-  const lastMonthEnd = formatLocalDate(lastMonthEndDate);
+  const totalCat = recentCategoryStats.reduce((sum, cat) => sum + cat.duration, 0);
+  const categoryColors = ['#b9472a', '#d98a5f', '#b48a4a', '#70806b', '#9aa98f', '#3b342c', '#c9b79f'];
+  const categorySlices = totalCat > 0
+    ? recentCategoryStats.map((cat, index) => ({
+      ...cat,
+      percent: (cat.duration / totalCat) * 100,
+      color: categoryColors[index % categoryColors.length]
+    }))
+    : [];
+  const topCategories = categorySlices.slice(0, 2);
+  const topShare = totalCat > 0
+    ? Math.round((topCategories.reduce((sum, cat) => sum + cat.duration, 0) / totalCat) * 100)
+    : 0;
+  const topLabel = topCategories.map(cat => cat.name).join(' + ');
 
-  const thisMonthRecords = Records.getByDateRange(thisMonthStart, getTodayString());
-  const lastMonthRecords = Records.getByDateRange(lastMonthStart, lastMonthEnd);
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[char]));
+  }
 
-  const thisMonthCatMap = {};
-  const lastMonthCatMap = {};
-  thisMonthRecords.forEach(r => { thisMonthCatMap[r.category] = (thisMonthCatMap[r.category] || 0) + r.duration; });
-  lastMonthRecords.forEach(r => { lastMonthCatMap[r.category] = (lastMonthCatMap[r.category] || 0) + r.duration; });
-  const allCats = [...new Set([...Object.keys(thisMonthCatMap), ...Object.keys(lastMonthCatMap)])];
+  const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function weekdayLabel(dateString) {
+    const date = new Date(`${dateString}T00:00:00`);
+    return weekdayNames[date.getDay()] || '';
+  }
 
-  // 计算饼图角度（使用 conic-gradient）；没有记录时给一个占位背景
-  const totalCat = categoryStats.reduce((s, c) => s + Number(c.duration || 0), 0);
-  let currentAngle = 0;
-  const pieSlices = totalCat > 0 ? categoryStats.map((cat, i) => {
-    const angle = (cat.duration / totalCat) * 360;
-    const colors = ['#8fa3b8', '#c4b5a0', '#a8b5c4', '#b8a88f', '#b0bec8', '#d4c9b8', '#a0a8b0'];
-    const start = currentAngle;
-    currentAngle += angle;
-    return { ...cat, start, end: currentAngle, color: colors[i % colors.length] };
-  }) : [];
+  // 趋势柱：柱高只表示投入，颜色只表示是否达标；今天用描边标记，不再覆盖状态色
+  const barColumns = dailyStats.map((day, index) => {
+    const duration = Number(day.duration || 0);
+    const isGoal = duration >= goal;
+    const isToday = day.date === todayStr;
+    const isEmpty = duration === 0;
+    const height = duration > 0 ? Math.max((duration / axisMax) * 100, 1.2) : 0;
+    const month = day.date.slice(5, 7);
+    const date = day.date.slice(8, 10);
+    const previousMonth = index > 0 ? dailyStats[index - 1].date.slice(5, 7) : '';
+    const showMonth = index === 0 || month !== previousMonth;
+    const status = isEmpty ? '无记录' : (isGoal ? '达标' : '未达标');
+    const aria = `${Number(month)} 月 ${Number(date)} 日 ${weekdayLabel(day.date)}，${isEmpty ? '无记录' : formatDuration(duration)}，${status}`;
+    return `
+      <div class="visual-bar-col ${isToday ? 'is-today' : ''} ${isEmpty ? 'is-empty' : ''}"
+        style="--bar-height:${height}%"
+        tabindex="0"
+        role="img"
+        title="${aria}"
+        aria-label="${aria}">
+        ${isEmpty ? `
+          <span class="visual-bar-empty" aria-hidden="true"></span>
+        ` : `
+          <span class="visual-bar-value">${formatDuration(duration)}</span>
+          <div class="visual-bar ${isGoal ? 'is-goal' : 'is-miss'}" aria-hidden="true"></div>
+        `}
+      </div>
+    `;
+  }).join('');
 
-  const pieGradient = pieSlices.length > 0
-    ? pieSlices.map(s => `${s.color} ${s.start}deg ${s.end}deg`).join(', ')
-    : '#f0e4d3 0deg 360deg';
+  const xLabels = dailyStats.map((day, index) => {
+    const month = day.date.slice(5, 7);
+    const date = day.date.slice(8, 10);
+    const previousMonth = index > 0 ? dailyStats[index - 1].date.slice(5, 7) : '';
+    const showMonth = index === 0 || month !== previousMonth;
+    const isToday = day.date === todayStr;
+    return `<span class="${showMonth ? 'is-month-start' : ''} ${isToday ? 'is-today' : ''}">${showMonth ? `${month}/${date}` : date}</span>`;
+  }).join('');
 
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">数据统计</h1>
-        <p class="text-sm text-coffee-300 mt-1">学习数据可视化分析</p>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">学习轨迹</h1>
+        <p class="text-sm text-coffee-300 mt-1">${isKaoyan ? '只看计入考研的时间投入' : '不追数字，先看见时间去了哪里'}</p>
       </div>
 
-      <!-- 核心指标 -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        <div class="card p-5 text-center">
+      ${UI.modeNotice()}
+
+      <!-- 可视化阅读引导：告诉用户这张图该怎么看 -->
+      <section class="visual-intro" aria-labelledby="visual-intro-title">
+        <div class="visual-intro-copy">
+          <span class="section-kicker">VISUAL LEARNING</span>
+          <h2 id="visual-intro-title">先看见，再调整。</h2>
+          <p>${isKaoyan ? '每根柱子是一天，每块颜色是一类考研投入。这里只统计计入考研的记录。' : '每根柱子是一天，每块颜色是一类投入。你不需要读完所有数字，只要找到自己的节奏。'}</p>
+        </div>
+        <div class="visual-legend" aria-label="读图指南">
+          <div class="visual-legend-item">
+            <span class="visual-legend-index">01</span>
+            <div><strong>柱高</strong><small>当天投入</small></div>
+          </div>
+          <div class="visual-legend-item">
+            <span class="visual-legend-index">02</span>
+            <div><strong>结构</strong><small>时间去向</small></div>
+          </div>
+          <div class="visual-legend-item">
+            <span class="visual-legend-index">03</span>
+            <div><strong>目标</strong><small>是否达标</small></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 只保留三个核心指标 -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div class="card p-5">
           <div class="stat-number">${formatDuration(totalDuration)}</div>
-          <div class="stat-label">累计学习时长</div>
+          <div class="stat-label">${isKaoyan ? '考研累计时长' : '累计学习时长'}</div>
         </div>
-        <div class="card p-5 text-center">
-          <div class="stat-number">${totalRecords}</div>
-          <div class="stat-label">学习记录总数</div>
-        </div>
-        <div class="card p-5 text-center">
+        <div class="card p-5">
           <div class="stat-number">${formatDuration(avgDaily)}</div>
-          <div class="stat-label">日均学习时长</div>
+          <div class="stat-label">${isKaoyan ? '考研日均' : '有记录日的日均'}</div>
         </div>
-        <div class="card p-5 text-center">
-          <div class="stat-number">${Records.getStreak()}</div>
-          <div class="stat-label">连续打卡天数</div>
+        <div class="card p-5">
+          <div class="stat-number">${streak}<span class="text-base ml-1">天</span></div>
+          <div class="stat-label">${isKaoyan ? '考研连续打卡' : '连续打卡'}</div>
         </div>
       </div>
 
-      <!-- 本周 vs 上周对比 -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <div class="card p-5">
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-sm font-medium text-coffee-700">本周</h2>
-            <span class="text-[11px] text-coffee-300">${thisWeekStart.slice(5)} ~ ${thisWeekEnd.slice(5)}</span>
-          </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${formatDuration(thisWeekTotal)}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">总时长</div>
-            </div>
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${thisWeekDays}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">天数</div>
-            </div>
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${formatDuration(thisWeekAvg)}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">日均</div>
-            </div>
-          </div>
-        </div>
-        <div class="card p-5">
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-sm font-medium text-coffee-700">上周</h2>
-            <span class="text-[11px] text-coffee-300">${lastWeekStart.slice(5)} ~ ${lastWeekEnd.slice(5)}</span>
-          </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${formatDuration(lastWeekTotal)}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">总时长</div>
-            </div>
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${lastWeekDays}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">天数</div>
-            </div>
-            <div class="text-center p-3 bg-cream-50 rounded-lg">
-              <div class="text-lg font-light text-coffee-700">${formatDuration(lastWeekAvg)}</div>
-              <div class="text-[11px] text-coffee-300 mt-1">日均</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <!-- 环比变化指示 -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-        <div class="flex items-center gap-2 text-xs text-coffee-300">
-          <span>总时长环比：</span>
-          <span class="${weekTotalChange >= 0 ? 'text-mist-500' : 'text-coffee-400'}">${weekTotalChange >= 0 ? '+' : ''}${weekTotalChange}%</span>
-          ${weekTotalChange >= 0
-            ? '<svg class="w-3.5 h-3.5 text-mist-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"/></svg>'
-            : '<svg class="w-3.5 h-3.5 text-coffee-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 4.5l15 15m0 0V8.25m0 11.25H8.25"/></svg>'
-          }
-        </div>
-        <div class="flex items-center gap-2 text-xs text-coffee-300">
-          <span>学习天数环比：</span>
-          <span class="${weekDaysChange >= 0 ? 'text-mist-500' : 'text-coffee-400'}">${weekDaysChange >= 0 ? '+' : ''}${weekDaysChange}%</span>
-          ${weekDaysChange >= 0
-            ? '<svg class="w-3.5 h-3.5 text-mist-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"/></svg>'
-            : '<svg class="w-3.5 h-3.5 text-coffee-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 4.5l15 15m0 0V8.25m0 11.25H8.25"/></svg>'
-          }
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <!-- 近14天趋势 -->
-        <div class="card p-5">
-          <h2 class="text-sm font-medium text-coffee-700 mb-5">近14天学习趋势</h2>
-          <div class="flex items-end gap-1.5 h-48">
-            ${dailyStats.map(d => {
-              const height = maxDaily > 0 ? (d.duration / maxDaily) * 100 : 0;
-              const isGoal = d.duration >= goal;
-              return `
-                <div class="flex-1 flex flex-col items-center gap-1.5 group">
-                  <div class="text-[10px] text-coffee-300 opacity-0 group-hover:opacity-100 transition-opacity">${d.duration > 0 ? formatDuration(d.duration) : ''}</div>
-                  <div class="w-full rounded-t-sm ${isGoal ? 'bg-mist-400' : 'bg-mist-300/50'} relative" style="height:${Math.max(height, 4)}%">
-                    ${isGoal ? '<div class="absolute -top-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-mist-400"></div>' : ''}
-                  </div>
-                  <div class="text-[10px] text-coffee-300">${d.date.slice(8)}</div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-          <div class="flex items-center gap-4 mt-4 text-xs text-coffee-300">
-            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-mist-400"></span> 达标</div>
-            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-mist-300/50"></span> 未达标</div>
-          </div>
-        </div>
-
-        <!-- 分类占比 -->
-        <div class="card p-5">
-          <h2 class="text-sm font-medium text-coffee-700 mb-5">分类占比</h2>
-          <div class="flex items-center gap-8">
-            <!-- 饼图 -->
-            <div class="shrink-0">
-              <div style="width:140px;height:140px;border-radius:50%;background:conic-gradient(${pieGradient});"></div>
-            </div>
-            <!-- 图例 -->
-            <div class="flex-1 space-y-2.5">
-              ${pieSlices.map(s => `
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-sm" style="background:${s.color}"></span>
-                    <span class="text-xs text-coffee-500">${s.name}</span>
-                  </div>
-                  <div class="text-xs text-coffee-300">${formatDuration(s.duration)} · ${Math.round((s.duration / totalCat) * 100)}%</div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 30天学习趋势 -->
-      <div class="card p-5 mb-6">
-        <h2 class="text-sm font-medium text-coffee-700 mb-5">30天学习趋势</h2>
-        <div class="flex items-end gap-1 h-40">
-          ${dailyStats30.map(d => {
-            const height = maxDaily30 > 0 ? (d.duration / maxDaily30) * 100 : 0;
-            const isGoal = d.duration >= goal;
-            return `
-              <div class="flex-1 flex flex-col items-center gap-1 group">
-                <div class="text-[9px] text-coffee-300 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">${d.duration > 0 ? formatDuration(d.duration) : ''}</div>
-                <div class="w-full rounded-t-sm ${isGoal ? 'bg-mist-400' : 'bg-mist-300/40'}" style="height:${Math.max(height, 2)}%"></div>
-                <div class="text-[8px] text-coffee-300">${d.date.slice(8)}</div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-        <div class="flex items-center gap-4 mt-3 text-[11px] text-coffee-300">
-          <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-mist-400"></span> 达标 (>=${goal}分钟)</div>
-          <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-mist-300/40"></span> 未达标</div>
-        </div>
-      </div>
-
-      <!-- 目标达成率 + 学习记录最多的5天 -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <!-- 目标达成率 -->
-        <div class="card p-5">
-          <h2 class="text-sm font-medium text-coffee-700 mb-4">目标达成率</h2>
-          <div class="space-y-4">
+      <!-- 主图：时间趋势 + 时间去向 -->
+      <div class="visual-chart-grid">
+        <div class="card visual-trend-card">
+          <div class="chart-head">
             <div>
-              <div class="flex items-center justify-between text-xs mb-2">
-                <span class="text-coffee-500">近7天</span>
-                <span class="text-coffee-300">${goal7.reached}/${goal7.total} 天达标 (${goal7.rate}%)</span>
-              </div>
-              <div class="progress-bar">
-                <div class="progress-bar-fill bg-mist-400" style="width:${goal7.rate}%"></div>
-              </div>
+              <span class="section-kicker">LAST 14 DAYS</span>
+              <h2>${isKaoyan ? '近 14 天考研投入' : '近 14 天投入'}</h2>
             </div>
-            <div>
-              <div class="flex items-center justify-between text-xs mb-2">
-                <span class="text-coffee-500">近14天</span>
-                <span class="text-coffee-300">${goal14.reached}/${goal14.total} 天达标 (${goal14.rate}%)</span>
-              </div>
-              <div class="progress-bar">
-                <div class="progress-bar-fill bg-coffee-300" style="width:${goal14.rate}%"></div>
-              </div>
+            <span class="chart-goal-pill">目标 ${goal} 分钟 / 天</span>
+          </div>
+
+          <div class="chart-summary" aria-label="${isKaoyan ? '近 14 天考研投入摘要' : '近 14 天投入摘要'}">
+            <span><strong>${formatDuration(total14)}</strong> 14 天累计</span>
+            <span><strong>${formatDuration(avg14)}</strong> 14 天日均</span>
+            <span><strong>${goalDays14} 天</strong> 达标</span>
+          </div>
+
+          <div class="visual-chart" role="group" aria-label="${isKaoyan ? '近 14 天每日考研投入柱状图' : '近 14 天每日投入柱状图'}，目标 ${goal} 分钟每天">
+            <div class="visual-y-axis" aria-hidden="true">
+              ${axisTicks.map(tick => `<span style="bottom:${tick.bottom}%">${tick.value}</span>`).join('')}
             </div>
-            <div>
-              <div class="flex items-center justify-between text-xs mb-2">
-                <span class="text-coffee-500">近30天</span>
-                <span class="text-coffee-300">${goal30.reached}/${goal30.total} 天达标 (${goal30.rate}%)</span>
+            <div class="visual-plot">
+              <div class="visual-gridlines" aria-hidden="true">
+                ${axisTicks.map(tick => `<span style="bottom:${tick.bottom}%"></span>`).join('')}
               </div>
-              <div class="progress-bar">
-                <div class="progress-bar-fill bg-mist-300" style="width:${goal30.rate}%"></div>
+              <div class="visual-goal-line" style="bottom:${goalBottom}%" aria-hidden="true">
+                <span>目标 ${goal}</span>
               </div>
+              <div class="visual-bars">${barColumns}</div>
             </div>
+          </div>
+
+          <div class="visual-x-axis" aria-hidden="true">${xLabels}</div>
+
+          <div class="chart-legend">
+            <span><i class="legend-dot legend-dot-goal"></i>达到目标</span>
+            <span><i class="legend-dot legend-dot-miss"></i>低于目标</span>
+            <span><i class="legend-dot legend-dot-today"></i>今天</span>
+            <span><i class="legend-dot legend-dot-empty"></i>无记录</span>
           </div>
         </div>
 
-        <!-- 学习记录最多的5天 -->
-        <div class="card">
-          <div class="p-5 border-b border-cream-400">
-            <h2 class="text-sm font-medium text-coffee-700">学习记录最多的5天</h2>
-          </div>
-          ${top5Days.length === 0 ? `
-            <div class="empty-state">
-              <p class="text-sm">暂无数据</p>
+        <div class="card visual-category-card">
+          <div class="chart-head">
+            <div>
+              <span class="section-kicker">WHERE TIME GOES</span>
+              <h2>${isKaoyan ? '考研时间投向' : '时间投向'}</h2>
             </div>
+            <div class="category-total">
+              <strong>${formatDuration(totalCat)}</strong>
+              <small>近 14 天</small>
+            </div>
+          </div>
+          ${categorySlices.length === 0 ? `
+            <div class="home-empty"><p>${isKaoyan ? '近 14 天还没有考研分类数据。' : '近 14 天还没有分类数据。'}</p><a href="#today">先记录一段 →</a></div>
           ` : `
-            <div class="divide-y divide-cream-200">
-              ${top5Days.map(([date, dur], idx) => `
-                <div class="list-item flex items-center gap-3">
-                  <span class="text-xs font-medium text-coffee-300 w-4">${idx + 1}</span>
-                  <div class="flex-1">
-                    <div class="text-sm text-coffee-700">${date} · ${formatDate(date)}</div>
-                  </div>
-                  <div class="flex items-center gap-3">
-                    <div class="w-20">
-                      <div class="progress-bar">
-                        <div class="progress-bar-fill bg-mist-400" style="width:${Math.round((dur / top5Max) * 100)}%"></div>
-                      </div>
-                    </div>
-                    <span class="text-xs text-coffee-300 w-16 text-right">${formatDuration(dur)}</span>
+            <div class="category-composition" aria-label="${isKaoyan ? '近 14 天考研时间分类占比' : '近 14 天时间分类占比'}">
+              ${categorySlices.map(cat => `
+                <span style="width:${cat.percent}%; background:${cat.color}"
+                  title="${escapeHtml(cat.name)} ${formatDuration(cat.duration)}，占 ${Math.round(cat.percent)}%"></span>
+              `).join('')}
+            </div>
+
+            <p class="category-insight">
+              <strong>${escapeHtml(topLabel)} = ${topShare}%</strong>，是当前最主要的两类投入。
+            </p>
+
+            <div class="category-ranks">
+              ${categorySlices.map(cat => `
+                <div class="category-row" title="${escapeHtml(cat.name)} ${formatDuration(cat.duration)}，占 ${Math.round(cat.percent)}%">
+                  <span class="category-dot" style="background:${cat.color}"></span>
+                  <span class="category-name">${escapeHtml(cat.name)}</span>
+                  <span class="category-duration">${formatDuration(cat.duration)}</span>
+                  <span class="category-pct">${Math.round(cat.percent)}%</span>
+                  <div class="category-track">
+                    <span style="width:${cat.percent}%; background:${cat.color}"></span>
                   </div>
                 </div>
               `).join('')}
+            </div>
+
+            <div class="category-foot">
+              <span>按投入时长排序 · 条形长度 = 占总时长比例</span>
+              <span>${categorySlices.length} 类</span>
             </div>
           `}
         </div>
       </div>
 
-      <!-- 各分类月度对比 -->
-      <div class="card overflow-hidden mb-6">
-        <div class="p-5 border-b border-cream-400">
-          <h2 class="text-sm font-medium text-coffee-700">各分类月度对比</h2>
-          <span class="text-[11px] text-coffee-300 ml-2">本月 vs 上月</span>
-        </div>
-        ${allCats.length === 0 ? `
-          <div class="empty-state">
-            <p class="text-sm">暂无数据</p>
+      <!-- 用两张小卡完成“比较”和“调整” -->
+      <div class="visual-summary-grid">
+        <div class="card p-5">
+          <div class="chart-head">
+            <div>
+              <span class="section-kicker">THIS WEEK</span>
+              <h2>${isKaoyan ? '考研本周 vs 上周' : '本周 vs 上周'}</h2>
+            </div>
+            <span class="change-chip ${weekTotalChange >= 0 ? 'is-up' : 'is-down'}">${weekTotalChange >= 0 ? '+' : ''}${weekTotalChange}%</span>
           </div>
-        ` : `
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>分类</th>
-                <th>本月时长</th>
-                <th>上月时长</th>
-                <th>变化</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${allCats.map(cat => {
-                const thisDur = thisMonthCatMap[cat] || 0;
-                const lastDur = lastMonthCatMap[cat] || 0;
-                const change = lastDur > 0 ? Math.round(((thisDur - lastDur) / lastDur) * 100) : (thisDur > 0 ? 100 : 0);
-                return `
-                  <tr>
-                    <td><span class="tag tag-cafe">${cat}</span></td>
-                    <td>${formatDuration(thisDur)}</td>
-                    <td>${formatDuration(lastDur)}</td>
-                    <td class="${change >= 0 ? 'text-mist-500' : 'text-coffee-400'}">${change >= 0 ? '+' : ''}${change}%</td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>
-        `}
+          <div class="week-compare">
+            <div class="week-compare-item">
+              <span>本周</span>
+              <strong>${formatDuration(thisWeekTotal)}</strong>
+              <small>${thisWeekDays} 天 · ${formatDuration(thisWeekAvg)} / 天</small>
+            </div>
+            <div class="week-compare-item">
+              <span>上周</span>
+              <strong>${formatDuration(lastWeekTotal)}</strong>
+              <small>${lastWeekDays} 天 · ${formatDuration(lastWeekAvg)} / 天</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <div class="chart-head">
+            <div>
+              <span class="section-kicker">GOAL RATE</span>
+              <h2>${isKaoyan ? '考研目标达成率' : '目标达成率'}</h2>
+            </div>
+          </div>
+          <div class="goal-rate-list">
+            ${[
+              { label: '近 7 天', data: goal7 },
+              { label: '近 14 天', data: goal14 },
+              { label: '近 30 天', data: goal30 }
+            ].map(item => `
+              <div class="goal-rate-item">
+                <div class="goal-rate-meta">
+                  <span>${item.label}</span>
+                  <span>${item.data.reached}/${item.data.total} 天 · ${item.data.rate}%</span>
+                </div>
+                <div class="progress-bar">
+                  <div class="progress-bar-fill" style="width:${item.data.rate}%"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
       </div>
 
-      <!-- 分类详细统计表 -->
-      <div class="card overflow-hidden">
-        <div class="p-5 border-b border-cream-400">
-          <h2 class="text-sm font-medium text-coffee-700">分类详细统计</h2>
+      <!-- 闭环最后一步：把看见的变成下一步 -->
+      <section class="home-next-step visual-next-step">
+        <div>
+          <span class="section-kicker">REFLECT</span>
+          <h2>把看见的，写成下一步</h2>
+          <p>选一个最想调整的地方，写一条复盘笔记。下一次记录时，你会更清楚要观察什么。</p>
         </div>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>分类</th>
-              <th>总时长</th>
-              <th>占比</th>
-              <th>记录数</th>
-              <th>平均时长</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${categoryStats.map(cat => {
-              const count = Records.getByCategory(cat.name).length;
-              const avg = Math.round(cat.duration / Math.max(count, 1));
-              return `
-                <tr>
-                  <td><span class="tag tag-cafe">${cat.name}</span></td>
-                  <td>${formatDuration(cat.duration)}</td>
-                  <td>${Math.round((cat.duration / totalCat) * 100)}%</td>
-                  <td>${count} 条</td>
-                  <td>${formatDuration(avg)}</td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
+        <a href="#notes" class="btn btn-primary">写复盘笔记</a>
+      </section>
     </div>
   `;
 }
-

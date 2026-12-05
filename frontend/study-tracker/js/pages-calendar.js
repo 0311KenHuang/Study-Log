@@ -12,7 +12,7 @@ function renderCalendar() {
   const daysInMonth = lastDay.getDate();
   const startWeekday = firstDay.getDay() || 7; // 周一为1
 
-  const allRecords = Records.getAll();
+  const allRecords = Records.getScoped();
   const recordsByDate = {};
   allRecords.forEach(r => {
     recordsByDate[r.date] = (recordsByDate[r.date] || 0) + r.duration;
@@ -98,19 +98,21 @@ function renderCalendar() {
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${monthStr}-${String(day).padStart(2, '0')}`;
     const dur = recordsByDate[dateStr] || 0;
-    let bgColor = '#f0eeea'; // 无记录
-    if (dur > 0 && dur < 60) bgColor = '#d4e0ec';
-    if (dur >= 60 && dur < 120) bgColor = '#a8b5c4';
-    if (dur >= 120) bgColor = '#8fa3b8';
+    let bgColor = '#eee5d8'; // 无记录
+    if (dur > 0 && dur < 60) bgColor = '#f4e2d9';
+    if (dur >= 60 && dur < 120) bgColor = '#dfa27e';
+    if (dur >= 120) bgColor = '#c8552f';
     heatmapHTML += `<div class="heatmap-block" style="background:${bgColor}" title="${dateStr}: ${formatDuration(dur)}"></div>`;
   }
 
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">日历档案</h1>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">日历</h1>
         <p class="text-sm text-coffee-300 mt-1">${year}年${month + 1}月 · 点击日期查看详情</p>
       </div>
+
+      ${UI.modeNotice()}
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <!-- 日历 -->
@@ -137,7 +139,7 @@ function renderCalendar() {
               <div class="flex items-center gap-1.5"><span class="dot bg-coffee-300"></span> 1小时+</div>
               <div class="flex items-center gap-1.5"><span class="dot bg-coffee-300"></span> 2小时+</div>
               <div class="flex-1"></div>
-              <div class="px-2 py-0.5 bg-mist-300/20 text-mist-500 rounded text-[11px]">蓝色背景 = 今天</div>
+              <div class="px-2 py-0.5 bg-mist-300/20 text-mist-500 rounded text-[11px]">深色背景 = 今天</div>
             </div>
           </div>
         </div>

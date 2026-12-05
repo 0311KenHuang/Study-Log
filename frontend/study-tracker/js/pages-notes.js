@@ -1,4 +1,4 @@
-// ==================== 5. 笔记资料库 ====================
+// ==================== 5. 笔记 ====================
 function renderNotes() {
   const notes = Notes.getAll();
   const tags = Notes.getAllTags();
@@ -49,7 +49,7 @@ function renderNotes() {
       <div class="mb-8">
         <div class="flex items-center justify-between">
           <div>
-            <h1 class="text-2xl font-light text-coffee-700 tracking-tight">笔记资料库</h1>
+            <h1 class="text-2xl font-light text-coffee-700 tracking-tight">笔记</h1>
             <p class="text-sm text-coffee-300 mt-1">共 ${notes.length} 条笔记 · 沉淀学习所得</p>
           </div>
         </div>

@@ -55,13 +55,15 @@ def _parse_date(raw, name):
         raise ValidationError({name: '日期格式应为 YYYY-MM-DD'})
 
 
-def _daily_trend(days, end_date=None):
+def _daily_trend(days, end_date=None, kaoyan=None):
     """按天聚合学习时长：一次查询后补零，避免按天循环查库"""
     end_date = end_date or _today()
     start_date = end_date - timedelta(days=days - 1)
+    qs = StudyRecord.objects.filter(date__gte=start_date, date__lte=end_date)
+    if kaoyan is not None:
+        qs = qs.filter(kaoyan=kaoyan)
     rows = (
-        StudyRecord.objects
-        .filter(date__gte=start_date, date__lte=end_date)
+        qs
         .values('date')
         .annotate(duration=Sum('duration'))
     )
@@ -75,10 +77,13 @@ def _daily_trend(days, end_date=None):
     ]
 
 
-def _current_streak(today=None):
+def _current_streak(today=None, kaoyan=None):
     """从今天向前计算连续打卡天数，只查一次日期集合"""
     today = today or _today()
-    studied_dates = set(StudyRecord.objects.values_list('date', flat=True).distinct())
+    qs = StudyRecord.objects.all()
+    if kaoyan is not None:
+        qs = qs.filter(kaoyan=kaoyan)
+    studied_dates = set(qs.values_list('date', flat=True).distinct())
     streak = 0
     cursor = today
     while cursor in studied_dates:
@@ -93,6 +98,20 @@ def _pick(item, *keys, default=None):
         if key in item and item[key] not in (None, ''):
             return item[key]
     return default
+
+
+def _as_bool(value):
+    """兼容 JSON true / 1 / "1" / "true" / "on" 等布尔表达"""
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(value)
+
+
+def _parse_bool_param(raw):
+    """查询参数里的布尔值：未传时返回 None，便于区分“全部”和“只看是”"""
+    if raw is None or raw == '':
+        return None
+    return str(raw).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
 def _export_payload():
@@ -121,6 +140,7 @@ def _normalize_import_items(payload):
             'duration': _pick(item, 'duration', default=0),
             'content': _pick(item, 'content', default=''),
             'category': _pick(item, 'category', default='其他'),
+            'kaoyan': _as_bool(_pick(item, 'kaoyan', default=False)),
         })
 
     notes = []
@@ -243,6 +263,10 @@ class StudyRecordViewSet(viewsets.ModelViewSet):
         if category:
             qs = qs.filter(category=category)
 
+        kaoyan = _parse_bool_param(params.get('kaoyan'))
+        if kaoyan is not None:
+            qs = qs.filter(kaoyan=kaoyan)
+
         start_date = _parse_date(params.get('start_date'), 'start_date')
         end_date = _parse_date(params.get('end_date'), 'end_date')
         if start_date and end_date and start_date > end_date:
@@ -279,17 +303,20 @@ class StudyRecordViewSet(viewsets.ModelViewSet):
         weekday = today.weekday()
         monday = today - timedelta(days=weekday)
         month_start = today.replace(day=1)
+        kaoyan = _parse_bool_param(request.query_params.get('kaoyan'))
 
+        base = Q(kaoyan=kaoyan) if kaoyan is not None else Q()
         # 一次聚合拿到三个时间维度的总时长
-        totals = StudyRecord.objects.aggregate(
+        totals = StudyRecord.objects.filter(base).aggregate(
             today_total=Sum('duration', filter=Q(date=today)),
             week_total=Sum('duration', filter=Q(date__gte=monday, date__lte=today)),
             month_total=Sum('duration', filter=Q(date__gte=month_start, date__lte=today)),
             record_count=Count('id'),
         )
 
+        category_qs = StudyRecord.objects.filter(base)
         category_stats = list(
-            StudyRecord.objects
+            category_qs
             .values('category')
             .annotate(duration=Sum('duration'), count=Count('id'))
             .order_by('-duration')
@@ -301,9 +328,9 @@ class StudyRecordViewSet(viewsets.ModelViewSet):
             'today_total': totals['today_total'] or 0,
             'week_total': totals['week_total'] or 0,
             'month_total': totals['month_total'] or 0,
-            'streak': _current_streak(today),
+            'streak': _current_streak(today, kaoyan=kaoyan),
             'category_stats': category_stats,
-            'daily_trend': _daily_trend(days, today),
+            'daily_trend': _daily_trend(days, today, kaoyan=kaoyan),
             'record_count': totals['record_count'] or 0,
         })
 
@@ -311,7 +338,8 @@ class StudyRecordViewSet(viewsets.ModelViewSet):
     def daily_stats(self, request):
         """近 N 天每日时长"""
         days = _parse_int(request.query_params.get('days'), 'days', 30, 1, MAX_TREND_DAYS)
-        return Response(_daily_trend(days))
+        kaoyan = _parse_bool_param(request.query_params.get('kaoyan'))
+        return Response(_daily_trend(days, kaoyan=kaoyan))
 
 
 class StudyNoteViewSet(viewsets.ModelViewSet):

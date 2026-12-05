@@ -1,27 +1,25 @@
-/**
- * pages-home.js - 首页 / 今日学习 / 日历渲染层
- * 原 pages.js 按功能拆分，脚本按 index.html 中的顺序加载，共享全局函数
+﻿/**
+ * pages-home.js - 首页 / 学习概览
+ * 首页只保留：主视觉、学习闭环、本周节奏、快速记录与今天的时间线
+ * 其余明细统一收进“记录”“学习轨迹”“笔记”三个核心页面
  */
 
 // ==================== 1. 首页 ====================
 function renderHome() {
+  const isKaoyan = Settings.isKaoyanMode();
   const todayTotal = Records.getTodayTotal();
   const weekTotal = Records.getWeekTotal();
-  const monthTotal = Records.getMonthTotal();
   const streak = Records.getStreak();
   const goal = Settings.getDailyGoal();
   const progress = Math.min((todayTotal / goal) * 100, 100);
   const todayRecords = Records.getByDate(getTodayString());
-  const pendingTasks = Tasks.getPending();
-  const recentRecords = Records.getAll().slice(0, 5);
-  const recentNotes = Notes.getAll().slice(0, 3);
-  const weekDays = ['周一','周二','周三','周四','周五','周六','周日'];
+  const todayPreview = todayRecords.slice(0, 5);
+
+  const weekDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const now = new Date();
   const todayDow = now.getDay() || 7; // 1=周一...7=周日
 
-  // === 本周每日学习时长迷你柱状图 ===
-  const weeklyDailyStats = Records.getDailyStats(7);
-  // getDailyStats 返回的是最近7天（含今天），需要重新计算本周一到周日的数据
+  // 本周一到周日的学习时长
   const monday = new Date(now);
   monday.setDate(now.getDate() - todayDow + 1);
   const weekBarData = [];
@@ -29,289 +27,191 @@ function renderHome() {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
     const dateStr = formatLocalDate(d);
-    const dayTotal = Records.getByDate(dateStr).reduce((s, r) => s + r.duration, 0);
+    const dayTotal = Records.getByDate(dateStr).reduce((sum, record) => sum + record.duration, 0);
     weekBarData.push({ date: dateStr, duration: dayTotal, dayName: weekDays[i] });
   }
   const maxWeekBar = Math.max(...weekBarData.map(d => d.duration), 1);
 
-  // === 今日分类分布 ===
-  const todayCategoryMap = {};
-  todayRecords.forEach(r => {
-    todayCategoryMap[r.category] = (todayCategoryMap[r.category] || 0) + r.duration;
-  });
-  const todayCategoryEntries = Object.entries(todayCategoryMap).sort((a, b) => b[1] - a[1]);
-  const todayCategoryMax = todayCategoryEntries.length > 0 ? todayCategoryEntries[0][1] : 1;
-
-  // === 学习洞察 ===
-  const insights = [];
-  const weekCatStats = {};
-  weekBarData.forEach(d => {
-    if (d.duration > 0) {
-      Records.getByDate(d.date).forEach(r => {
-        weekCatStats[r.category] = (weekCatStats[r.category] || 0) + r.duration;
-      });
-    }
-  });
-  const weekCatEntries = Object.entries(weekCatStats).sort((a, b) => b[1] - a[1]);
-  if (weekCatEntries.length > 0) {
-    const topCat = weekCatEntries[0];
-    const pct = Math.round((topCat[1] / weekTotal) * 100);
-    insights.push(`本周「${topCat[0]}」学习最多，占比 ${pct}%`);
-  }
-  if (streak > 0) {
-    insights.push(`连续打卡 ${streak} 天，继续保持`);
-  }
-  const weekActiveDays = weekBarData.filter(d => d.duration > 0).length;
-  if (weekActiveDays > 0) {
-    insights.push(`本周已学习 ${weekActiveDays} 天，活跃度 ${Math.round((weekActiveDays / 7) * 100)}%`);
-  }
-  if (todayTotal === 0) {
-    insights.push('今日暂无学习记录，开始新的一天吧');
-  }
-  if (todayTotal >= goal) {
-    insights.push('恭喜，今日目标已达成！');
-  } else if (todayTotal > 0) {
-    insights.push(`今日已完成 ${Math.round(progress)}%，加油冲刺`);
-  }
-  // 取前3条
-  const displayInsights = insights.slice(0, 3);
-
   return `
     <div class="page-container page-fade-in">
-      <!-- 欢迎区 -->
-      <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">今日概览</h1>
-        <p class="text-sm text-coffee-300 mt-1">${getTodayString()} · ${['周日','周一','周二','周三','周四','周五','周六'][new Date().getDay()]}</p>
-      </div>
+      <!-- 首页主视觉：先回答“今天学了什么” -->
+      <section class="home-hero" aria-labelledby="home-hero-title">
+        <div class="home-hero-copy">
+          <div class="hero-kicker">
+            <span class="hero-pulse" aria-hidden="true"></span>
+            <span>${getTodayString()} · ${['周日','周一','周二','周三','周四','周五','周六'][now.getDay()]}</span>
+            <span class="hero-kicker-line" aria-hidden="true"></span>
+            <span>STUDY LOG</span>
+          </div>
 
-      <!-- 统计卡片 -->
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div class="card p-5">
-          <div class="stat-label">今日学习</div>
-          <div class="stat-number">${formatDuration(todayTotal)}</div>
-          <div class="mt-3">
-            <div class="progress-bar">
-              <div class="progress-bar-fill bg-mist-400" style="width:${progress}%"></div>
+          <h1 id="home-hero-title" class="hero-title">
+            今天，
+            <span>学了什么？</span>
+          </h1>
+
+          <p class="hero-lead">
+            ${todayTotal > 0
+              ? `已经投入 <strong>${formatDuration(todayTotal)}</strong>。先把今天记下来，再去轨迹里看见它。`
+              : '不用先定一个很大的目标。记下第一段专注，学习轨迹就会开始生长。'}
+          </p>
+
+          <div class="hero-actions">
+            <a href="#today" class="curly-crab-button">
+              <span class="curly-crab-text">记录今天</span>
+              <span class="curly-crab-svg" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="50" height="20" viewBox="0 0 38 15" fill="none">
+                  <path fill="white" d="M10 7.519l-.939-.344h0l.939.344zm14.386-1.205l-.981-.192.981.192zm1.276 5.509l.537.843.148-.094.107-.139-.792-.611zm4.819-4.304l-.385-.923h0l.385.923zm7.227.707a1 1 0 0 0 0-1.414L31.343.448a1 1 0 0 0-1.414 0 1 1 0 0 0 0 1.414l5.657 5.657-5.657 5.657a1 1 0 0 0 1.414 1.414l6.364-6.364zM1 7.519l.554.833.029-.019.094-.061.361-.23 1.277-.77c1.054-.609 2.397-1.32 3.629-1.787.617-.234 1.17-.392 1.623-.455.477-.066.707-.008.788.034.025.013.031.021.039.034a.56.56 0 0 1 .058.235c.029.327-.047.906-.39 1.842l1.878.689c.383-1.044.571-1.949.505-2.705-.072-.815-.45-1.493-1.16-1.865-.627-.329-1.358-.332-1.993-.244-.659.092-1.367.305-2.056.566-1.381.523-2.833 1.297-3.921 1.925l-1.341.808-.385.245-.104.068-.028.018c-.011.007-.011.007.543.84zm8.061-.344c-.198.54-.328 1.038-.36 1.484-.032.441.024.94.325 1.364.319.45.786.64 1.21.697.403.054.824-.001 1.21-.09.775-.179 1.694-.566 2.633-1.014l3.023-1.554c2.115-1.122 4.107-2.168 5.476-2.524.329-.086.573-.117.742-.115s.195.038.161.014c-.15-.105.085-.139-.076.685l1.963.384c.192-.98.152-2.083-.74-2.707-.405-.283-.868-.37-1.28-.376s-.849.069-1.274.179c-1.65.43-3.888 1.621-5.909 2.693l-2.948 1.517c-.92.439-1.673.743-2.221.87-.276.064-.429.065-.492.057-.043-.006.066.003.155.127.07.099.024.131.038-.063.014-.187.078-.49.243-.94l-1.878-.689zm14.343-1.053c-.361 1.844-.474 3.185-.413 4.161.059.95.294 1.72.811 2.215.567.544 1.242.546 1.664.459a2.34 2.34 0 0 0 .502-.167l.15-.076.049-.028.018-.011c.013-.008.013-.008-.524-.852l-.536-.844.019-.012c-.038.018-.064.027-.084.032-.037.008.053-.013.125.056.021.02-.151-.135-.198-.895-.046-.734.034-1.887.38-3.652l-1.963-.384zm2.257 5.701l.791.611.024-.031.08-.101.311-.377 1.093-1.213c.922-.954 2.005-1.894 2.904-2.27l-.771-1.846c-1.31.547-2.637 1.758-3.572 2.725l-1.184 1.314-.341.414-.093.117-.025.032c-.01.013-.01.013.781.624zm5.204-3.381c.989-.413 1.791-.42 2.697-.307.871.108 2.083.385 3.437.385v-2c-1.197 0-2.041-.226-3.19-.369-1.114-.139-2.297-.146-3.715.447l.771 1.846z"></path>
+                </svg>
+              </span>
+            </a>
+            <a href="#stats" class="hero-link">打开学习轨迹 <span aria-hidden="true">↗</span></a>
+          </div>
+
+          <div class="hero-facts" aria-label="学习概况">
+            <div class="hero-fact">
+              <span class="hero-fact-value">${formatDuration(weekTotal)}</span>
+              <span class="hero-fact-label">${isKaoyan ? '考研本周累计' : '本周累计'}</span>
             </div>
-            <div class="text-[11px] text-coffee-300 mt-1.5">目标 ${goal} 分钟 · ${Math.round(progress)}%</div>
+            <div class="hero-fact">
+              <span class="hero-fact-value">${streak}<small>天</small></span>
+              <span class="hero-fact-label">连续打卡</span>
+            </div>
+            <div class="hero-fact">
+              <span class="hero-fact-value">${todayRecords.length}<small>段</small></span>
+              <span class="hero-fact-label">${isKaoyan ? '今日考研记录' : '今日记录'}</span>
+            </div>
           </div>
         </div>
-        <div class="card p-5">
-          <div class="stat-label">本周累计</div>
-          <div class="stat-number">${formatDuration(weekTotal)}</div>
-          <div class="text-[11px] text-coffee-300 mt-1.5">${Math.round(weekTotal / 7)} 分钟/天 平均</div>
-        </div>
-        <div class="card p-5">
-          <div class="stat-label">本月累计</div>
-          <div class="stat-number">${formatDuration(monthTotal)}</div>
-          <div class="text-[11px] text-coffee-300 mt-1.5">${new Date().getMonth() + 1}月</div>
-        </div>
-        <div class="card p-5">
-          <div class="stat-label">连续打卡</div>
-          <div class="stat-number">${streak}<span class="text-base ml-1">天</span></div>
-          <div class="text-[11px] text-coffee-300 mt-1.5">保持学习节奏</div>
-        </div>
-      </div>
 
-      <!-- 本周每日学习时长迷你柱状图 -->
-      <div class="card p-5 mb-8">
-        <h2 class="text-sm font-medium text-coffee-700 mb-4">本周每日学习时长</h2>
-        <div class="flex items-end gap-3 h-32">
-          ${weekBarData.map((d, i) => {
-            const height = maxWeekBar > 0 ? (d.duration / maxWeekBar) * 100 : 0;
+        <div class="hero-visual">
+          <div class="goal-ring" style="--p:${Math.round(progress)}" role="img" aria-label="今日目标完成 ${Math.round(progress)}%">
+            <div class="goal-ring-inner">
+              <span class="goal-ring-label">${isKaoyan ? '今日考研目标' : '今日目标'}</span>
+              <span class="goal-ring-value" data-count="${Math.round(progress)}" data-suffix="%">${Math.round(progress)}%</span>
+              <span class="goal-ring-meta">${formatDuration(todayTotal)} / ${goal} 分钟</span>
+            </div>
+          </div>
+          <span class="hero-orbit hero-orbit-a"><span class="orbit-dot" aria-hidden="true"></span>${isKaoyan ? '考研本周' : '本周'} ${formatDuration(weekTotal)}</span>
+          <span class="hero-orbit hero-orbit-b"><span class="orbit-dot orbit-dot-sage" aria-hidden="true"></span>${streak} 天连续</span>
+          <span class="hero-visual-caption">FOCUS / ${todayRecords.length} SESSIONS</span>
+        </div>
+      </section>
+
+
+
+      ${UI.modeNotice()}
+
+      ${QuickCapture.render({ heading: '现在，记一段', note: '约 10 秒', variant: 'home' })}
+
+      <!-- 学习闭环：把产品逻辑讲清楚，减少功能猜测 -->
+      <section class="learning-loop" aria-labelledby="learning-loop-title">
+        <div class="loop-head">
+          <span class="section-kicker">THE LOOP</span>
+          <h2 id="learning-loop-title">记录 → 看见 → 复盘</h2>
+          <p>整个应用只围绕这三件事。先记下来，再去学习轨迹里看见时间，最后把下一步写进笔记。</p>
+        </div>
+        <div class="loop-steps">
+          <a href="#today" class="loop-step">
+            <span class="loop-step-index">01</span>
+            <span class="loop-step-body">
+              <strong>记录</strong>
+              <small>今天学了什么、多久</small>
+            </span>
+            <span class="loop-step-arrow" aria-hidden="true">↗</span>
+          </a>
+          <span class="loop-arrow" aria-hidden="true">→</span>
+          <a href="#stats" class="loop-step">
+            <span class="loop-step-index">02</span>
+            <span class="loop-step-body">
+              <strong>看见</strong>
+              <small>时间花在哪里</small>
+            </span>
+            <span class="loop-step-arrow" aria-hidden="true">↗</span>
+          </a>
+          <span class="loop-arrow" aria-hidden="true">→</span>
+          <a href="#notes" class="loop-step">
+            <span class="loop-step-index">03</span>
+            <span class="loop-step-body">
+              <strong>复盘</strong>
+              <small>把下一步写下来</small>
+            </span>
+            <span class="loop-step-arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- 本周节奏：保留唯一一张常驻图表 -->
+      <section class="rhythm-card card" aria-labelledby="rhythm-title">
+        <div class="rhythm-head">
+          <div>
+            <span class="section-kicker">WEEKLY RHYTHM</span>
+            <h2 id="rhythm-title">本周节奏</h2>
+          </div>
+          <span class="rhythm-total">${formatDuration(weekTotal)} <small>累计</small></span>
+        </div>
+        <div class="rhythm-chart">
+          ${weekBarData.map(d => {
+            const barHeight = Math.max(Math.round((d.duration / maxWeekBar) * 100), 4);
             const isToday = d.date === getTodayString();
             return `
-              <div class="flex-1 flex flex-col items-center gap-1.5 group">
-                <div class="text-[10px] text-coffee-300 opacity-0 group-hover:opacity-100 transition-opacity">${d.duration > 0 ? formatDuration(d.duration) : '-'}</div>
-                <div class="w-full rounded-t-sm ${isToday ? 'bg-mist-400' : (d.duration > 0 ? 'bg-mist-300/60' : 'bg-cream-200')} transition-all" style="height:${Math.max(height, 4)}%"></div>
-                <div class="text-[10px] ${isToday ? 'text-mist-500 font-medium' : 'text-coffee-300'}">${d.dayName}</div>
+              <div class="rhythm-day ${isToday ? 'is-today' : ''}">
+                <span class="rhythm-value">${d.duration > 0 ? formatDuration(d.duration) : '—'}</span>
+                <div class="rhythm-track">
+                  <div class="rhythm-bar" style="--h:${barHeight}%"></div>
+                </div>
+                <span class="rhythm-label">${d.dayName}</span>
               </div>
             `;
           }).join('')}
         </div>
-      </div>
+      </section>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- 左侧：今日记录 + 待办 -->
-        <div class="lg:col-span-2 space-y-6">
-          <!-- 快捷录入 -->
-          <div class="card p-5">
-            <h2 class="text-sm font-medium text-coffee-700 mb-4">快速记录</h2>
-            <form id="quick-record-form" class="grid grid-cols-1 md:grid-cols-5 gap-3">
-              <input type="text" name="subject" placeholder="学习内容" class="input-field md:col-span-2" required>
-              <select name="category" class="input-field">
-                ${Settings.getCategories().map(c => `<option value="${c}">${c}</option>`).join('')}
-              </select>
-              <input type="number" name="duration" placeholder="分钟" class="input-field" min="1" required>
-              <button type="submit" class="btn btn-primary">记录</button>
-            </form>
+      <!-- 今天的时间线：快速记录已上移到首屏下方 -->
+      <div class="home-focus-grid home-focus-single">
+        <section class="card home-today-card" aria-labelledby="today-preview-title">
+          <div class="home-card-head">
+            <div>
+              <span class="section-kicker">TODAY</span>
+              <h2 id="today-preview-title">今天的时间线</h2>
+            </div>
+            <span class="home-card-note">${todayRecords.length > 0 ? formatDuration(todayTotal) : '还没有记录'}</span>
           </div>
 
-          <!-- 今日记录列表 -->
-          <div class="card">
-            <div class="flex items-center justify-between p-5 border-b border-cream-400">
-              <h2 class="text-sm font-medium text-coffee-700">今日学习记录</h2>
-              <a href="#today" class="text-xs text-mist-500 hover:text-mist-400">查看全部 →</a>
+          ${todayPreview.length === 0 ? `
+            <div class="home-empty">
+              <p>今天还没有学习记录。</p>
+              <a href="#today">去记录第一段 →</a>
             </div>
-            ${todayRecords.length === 0 ? `
-              <div class="empty-state">
-                <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>
-                <p class="text-sm">今日暂无学习记录</p>
-              </div>
-            ` : `
-              <div class="divide-y divide-cream-200">
-                ${todayRecords.map(r => `
-                  <div class="list-item flex items-center justify-between">
-                    <div class="flex items-center gap-3">
-                      <span class="tag tag-cafe">${r.category}</span>
-                      <span class="text-sm text-coffee-700">${r.subject}</span>
-                    </div>
-                    <span class="text-xs text-coffee-300">${formatDuration(r.duration)}</span>
+          ` : `
+            <div class="home-timeline">
+              ${todayPreview.map(record => `
+                <div class="home-timeline-item">
+                  <span class="home-timeline-time">${record.start_time || '—'}</span>
+                  <span class="home-timeline-dot" aria-hidden="true"></span>
+                  <div class="home-timeline-copy">
+                    <strong>${record.subject}</strong>
+                    <small>${record.category}${record.kaoyan ? ' · 考研' : ''}</small>
                   </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
-
-          <!-- 最近学习 -->
-          <div class="card">
-            <div class="flex items-center justify-between p-5 border-b border-cream-400">
-              <h2 class="text-sm font-medium text-coffee-700">最近记录</h2>
-            </div>
-            <div class="divide-y divide-cream-200">
-              ${recentRecords.map(r => `
-                <div class="list-item flex items-center justify-between">
-                  <div class="flex items-center gap-3">
-                    <span class="tag tag-warm">${r.date.slice(5)}</span>
-                    <span class="tag tag-mist">${r.category}</span>
-                    <span class="text-sm text-coffee-700">${r.subject}</span>
-                  </div>
-                  <span class="text-xs text-coffee-300">${formatDuration(r.duration)}</span>
+                  <span class="home-timeline-duration">${formatDuration(record.duration)}</span>
                 </div>
               `).join('')}
             </div>
-          </div>
-
-          <!-- 最近笔记预览区 -->
-          <div class="card">
-            <div class="flex items-center justify-between p-5 border-b border-cream-400">
-              <h2 class="text-sm font-medium text-coffee-700">最近笔记</h2>
-              <a href="#notes" class="text-xs text-mist-500 hover:text-mist-400">查看全部 →</a>
-            </div>
-            ${recentNotes.length === 0 ? `
-              <div class="p-5 text-center text-sm text-coffee-300">暂无笔记</div>
-            ` : `
-              <div class="divide-y divide-cream-200">
-                ${recentNotes.map(n => `
-                  <div class="list-item">
-                    <div class="flex items-start justify-between">
-                      <div class="flex-1 min-w-0">
-                        <h3 class="text-sm font-medium text-coffee-700 mb-1">${n.title}</h3>
-                        <p class="text-xs text-coffee-300 line-clamp-2">${n.content}</p>
-                        <div class="flex items-center gap-2 mt-2">
-                          ${n.tags.map(t => `<span class="tag tag-warm">${t}</span>`).join('')}
-                          <span class="text-[11px] text-coffee-300">${n.createdAt ? new Date(n.createdAt).toLocaleDateString('zh-CN') : '—'}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
-        </div>
-
-        <!-- 右侧：分类分布 + 待办 + 快捷入口 + 学习洞察 -->
-        <div class="space-y-6">
-          <!-- 今日分类分布 -->
-          <div class="card p-5">
-            <h2 class="text-sm font-medium text-coffee-700 mb-4">今日分类分布</h2>
-            ${todayCategoryEntries.length === 0 ? `
-              <div class="text-center text-sm text-coffee-300 py-3">今日暂无数据</div>
-            ` : `
-              <div class="space-y-3">
-                ${todayCategoryEntries.map(([cat, dur]) => {
-                  const pct = Math.round((dur / todayTotal) * 100);
-                  const barWidth = Math.round((dur / todayCategoryMax) * 100);
-                  return `
-                    <div>
-                      <div class="flex justify-between text-xs mb-1.5">
-                        <span class="text-coffee-500">${cat}</span>
-                        <span class="text-coffee-300">${formatDuration(dur)} (${pct}%)</span>
-                      </div>
-                      <div class="progress-bar">
-                        <div class="progress-bar-fill bg-mist-400" style="width:${barWidth}%"></div>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `}
-          </div>
-
-          <!-- 待办任务 -->
-          <div class="card">
-            <div class="flex items-center justify-between p-5 border-b border-cream-400">
-              <h2 class="text-sm font-medium text-coffee-700">待办任务</h2>
-              <a href="#tasks" class="text-xs text-mist-500 hover:text-mist-400">管理 →</a>
-            </div>
-            ${pendingTasks.length === 0 ? `
-              <div class="p-5 text-center text-sm text-coffee-300">暂无待办任务</div>
-            ` : `
-              <div class="divide-y divide-cream-200">
-                ${pendingTasks.slice(0, 5).map(t => `
-                  <div class="list-item flex items-center gap-3">
-                    <div class="custom-checkbox ${t.completed ? 'checked' : ''}" onclick="toggleTask('${t.id}')"></div>
-                    <div class="flex-1 min-w-0">
-                      <div class="text-sm text-coffee-700 truncate">${t.title}</div>
-                      <div class="text-[11px] text-coffee-300 mt-0.5">${t.dueDate === getTodayString() ? '今天' : t.dueDate}</div>
-                    </div>
-                    <span class="priority-${t.priority} text-[11px]">${{high:'高',medium:'中',low:'低'}[t.priority]}</span>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
-
-          <!-- 学习洞察 -->
-          <div class="card p-5">
-            <h2 class="text-sm font-medium text-coffee-700 mb-4">学习洞察</h2>
-            <div class="space-y-3">
-              ${displayInsights.map(ins => `
-                <div class="flex items-start gap-2.5">
-                  <span class="w-1.5 h-1.5 rounded-full bg-mist-400 mt-1.5 shrink-0"></span>
-                  <span class="text-xs text-coffee-500 leading-relaxed">${ins}</span>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-
-          <!-- 快捷入口 -->
-          <div class="card p-5">
-            <h2 class="text-sm font-medium text-coffee-700 mb-4">快捷入口</h2>
-            <div class="grid grid-cols-2 gap-2">
-              <a href="#today" class="flex items-center gap-2 p-3 rounded-lg bg-cream-50 hover:bg-cream-200 transition-colors text-sm text-coffee-500">
-                <svg class="w-4 h-4 text-mist-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                记录学习
-              </a>
-              <a href="#notes" class="flex items-center gap-2 p-3 rounded-lg bg-cream-50 hover:bg-cream-200 transition-colors text-sm text-coffee-500">
-                <svg class="w-4 h-4 text-coffee-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"/></svg>
-                写笔记
-              </a>
-              <a href="#tasks" class="flex items-center gap-2 p-3 rounded-lg bg-cream-50 hover:bg-cream-200 transition-colors text-sm text-coffee-500">
-                <svg class="w-4 h-4 text-mist-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                添加任务
-              </a>
-              <a href="#calendar" class="flex items-center gap-2 p-3 rounded-lg bg-cream-50 hover:bg-cream-200 transition-colors text-sm text-coffee-500">
-                <svg class="w-4 h-4 text-coffee-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg>
-                查看日历
-              </a>
-            </div>
-          </div>
-        </div>
+            <a href="#today" class="home-card-link">查看全部 ${todayRecords.length} 段记录 →</a>
+          `}
+        </section>
       </div>
+
+      <!-- 下一步：只给一个明确动作 -->
+      <section class="home-next-step">
+        <div>
+          <span class="section-kicker">NEXT STEP</span>
+          <h2>${todayTotal === 0 ? '先开始，再优化' : '看看这周的时间去向'}</h2>
+          <p>${todayTotal === 0 ? '记录第一段 25 分钟，剩下的交给学习轨迹。' : '去学习轨迹页，看看柱子和颜色告诉你什么。'}</p>
+        </div>
+        <a href="${todayTotal === 0 ? '#today' : '#stats'}" class="btn btn-primary">
+          ${todayTotal === 0 ? '开始记录' : '打开学习轨迹'}
+        </a>
+      </section>
     </div>
   `;
 }
-
-// ==================== 2. 今日学习 ====================

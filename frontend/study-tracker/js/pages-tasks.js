@@ -1,4 +1,4 @@
-// ==================== 7. 计划任务 ====================
+// ==================== 7. 任务 ====================
 function renderTasks() {
   const allTasks = Tasks.getAll();
   const pendingTasks = Tasks.getPending();
@@ -53,7 +53,7 @@ function renderTasks() {
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">计划任务</h1>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">任务</h1>
         <p class="text-sm text-coffee-300 mt-1">管理学习任务 · ${stats.completed}/${stats.total} 已完成</p>
       </div>
 

@@ -22,6 +22,8 @@ class StudyRecord(models.Model):
     content = models.TextField(blank=True, default='', verbose_name='学习内容')
     # 学习分类
     category = models.CharField(max_length=50, default='其他', verbose_name='分类', db_index=True)
+    # 是否计入考研模式：只给时间统计加一层视角，不改变原有分类
+    kaoyan = models.BooleanField(default=False, verbose_name='计入考研', db_index=True)
     # 创建时间
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
 

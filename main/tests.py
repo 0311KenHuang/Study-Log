@@ -86,6 +86,32 @@ class StudyLogApiTests(APITestCase):
         }, format='json')
         self.assertEqual(blank_subject.status_code, 400)
 
+    def test_kaoyan_flag_filter_and_stats(self):
+        self.client.post('/api/records/', {
+            'date': self.today.isoformat(),
+            'subject': '考研数学',
+            'duration': 45,
+            'category': '数学',
+            'kaoyan': True,
+        }, format='json')
+        self.client.post('/api/records/', {
+            'date': self.today.isoformat(),
+            'subject': '普通阅读',
+            'duration': 30,
+            'category': '阅读',
+            'kaoyan': False,
+        }, format='json')
+
+        kaoyan = self.client.get('/api/records/?kaoyan=1')
+        self.assertEqual(kaoyan.status_code, 200)
+        self.assertEqual(len(kaoyan.data), 1)
+        self.assertTrue(kaoyan.data[0]['kaoyan'])
+
+        stats = self.client.get('/api/records/stats/?kaoyan=1')
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(stats.data['record_count'], 1)
+        self.assertEqual(stats.data['today_total'], 45)
+
     def test_record_invalid_query_params_return_400(self):
         cases = [
             '/api/records/?date=not-a-date',

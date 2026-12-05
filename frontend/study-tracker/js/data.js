@@ -17,6 +17,9 @@ const DEFAULT_SETTINGS = {
   categories: [...DEFAULT_CATEGORIES],
   weekStartsOn: 1,
   fontSize: 'medium',
+  studyMode: 'all',
+  lastDuration: 45,
+  lastCategory: '',
 };
 
 // ==================== 日期与格式化工具 ====================
@@ -144,9 +147,15 @@ function splitTags(tags) {
 function normalizeRecord(item) {
   return {
     ...item,
+    kaoyan: item.kaoyan === true || item.kaoyan === 1 || item.kaoyan === '1' || item.kaoyan === 'true',
     createdAt: item.created_at || item.createdAt || '',
     startTime: item.start_time || item.startTime || '',
   };
+}
+
+function parseKaoyanFlag(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  return value === true || value === 1 || value === '1' || value === 'true' || value === 'on';
 }
 
 function normalizeNote(item) {
@@ -249,57 +258,110 @@ const Records = {
     return Cache.getRecords();
   },
 
+  // 考研模式只改变“时间视角”，不删除任何记录；笔记、任务、备份仍看全量
+  isKaoyanMode() {
+    return typeof Settings !== 'undefined' && Settings.isKaoyanMode();
+  },
+
+  getScoped() {
+    const records = Cache.getRecords();
+    return this.isKaoyanMode()
+      ? records.filter(record => record.kaoyan === true)
+      : records;
+  },
+
   getByDate(date) {
-    return Cache.getRecords().filter(record => record.date === date);
+    return this.getScoped().filter(record => record.date === date);
   },
 
   getByDateRange(start, end) {
-    return Cache.getRecords().filter(record => record.date >= start && record.date <= end);
+    return this.getScoped().filter(record => record.date >= start && record.date <= end);
   },
 
   getByCategory(category) {
-    return Cache.getRecords().filter(record => record.category === category);
+    return this.getScoped().filter(record => record.category === category);
   },
 
   getTodayTotal() {
     const today = getTodayString();
-    return Cache.getRecords()
-      .filter(record => record.date === today)
+    return this.getByDate(today)
       .reduce((sum, record) => sum + Number(record.duration || 0), 0);
   },
 
   getWeekTotal() {
-    return Cache.getStats().week_total || 0;
+    const now = new Date();
+    const todayDow = now.getDay() || 7;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - todayDow + 1);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    return this.getByDateRange(formatLocalDate(monday), formatLocalDate(sunday))
+      .reduce((sum, record) => sum + Number(record.duration || 0), 0);
   },
 
   getMonthTotal() {
-    return Cache.getStats().month_total || 0;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return this.getByDateRange(formatLocalDate(start), formatLocalDate(end))
+      .reduce((sum, record) => sum + Number(record.duration || 0), 0);
   },
 
   getStreak() {
-    return Cache.getStats().streak || 0;
+    const dates = new Set(this.getScoped().map(record => record.date));
+    let streak = 0;
+    const cursor = new Date();
+    cursor.setHours(12, 0, 0, 0);
+    while (dates.has(formatLocalDate(cursor))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return streak;
   },
 
   getCategoryStats() {
-    return (Cache.getStats().category_stats || []).map(item => ({
-      name: item.category,
-      duration: item.duration || 0,
-      count: item.count || 0,
-    }));
+    const map = new Map();
+    this.getScoped().forEach(record => {
+      const name = record.category || '其他';
+      const current = map.get(name) || { name, duration: 0, count: 0 };
+      current.duration += Number(record.duration || 0);
+      current.count += 1;
+      map.set(name, current);
+    });
+    return [...map.values()].sort((a, b) => b.duration - a.duration);
   },
 
   getDailyStats(days = 30) {
-    const trend = Cache.getStats().daily_trend || [];
-    return trend.slice(-days);
+    const count = Math.max(1, parseInt(days, 10) || 30);
+    const durationByDate = new Map();
+    this.getScoped().forEach(record => {
+      durationByDate.set(
+        record.date,
+        (durationByDate.get(record.date) || 0) + Number(record.duration || 0)
+      );
+    });
+
+    const result = [];
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    for (let offset = count - 1; offset >= 0; offset -= 1) {
+      const day = new Date(today);
+      day.setDate(today.getDate() - offset);
+      const date = formatLocalDate(day);
+      result.push({ date, duration: durationByDate.get(date) || 0 });
+    }
+    return result;
   },
 
   async create(record) {
+    const kaoyan = parseKaoyanFlag(record.kaoyan, this.isKaoyanMode());
     const payload = {
       date: record.date || getTodayString(),
       subject: record.subject || '',
       duration: parseInt(record.duration, 10) || 0,
       content: record.content || '',
       category: record.category || '其他',
+      kaoyan,
     };
     const startTime = record.start_time || record.startTime;
     if (startTime) payload.start_time = startTime;
@@ -314,6 +376,9 @@ const Records = {
     if ('startTime' in payload) {
       payload.start_time = payload.startTime;
       delete payload.startTime;
+    }
+    if ('kaoyan' in payload) {
+      payload.kaoyan = parseKaoyanFlag(payload.kaoyan, false);
     }
     if (payload.duration !== undefined) {
       payload.duration = parseInt(payload.duration, 10) || 0;
@@ -520,6 +585,42 @@ const Settings = {
 
   getCategories() {
     return this.get().categories || DEFAULT_CATEGORIES;
+  },
+
+  /** 最近一次快速记录使用的时长；非法值回退到 45 分钟 */
+  getLastDuration() {
+    const value = parseInt(this.get().lastDuration, 10);
+    if (!value || value < 1 || value > 24 * 60) return 45;
+    return value;
+  },
+
+  /** 最近一次快速记录使用的分类；分类被删除时回退到第一个可用分类 */
+  getLastCategory() {
+    const categories = this.getCategories();
+    const saved = this.get().lastCategory;
+    if (saved && categories.includes(saved)) return saved;
+    return categories[0] || '其他';
+  },
+
+  /** 快速记录成功后记住时长与分类，方便下一次一键复用 */
+  rememberCapture({ duration, category } = {}) {
+    const updates = {};
+    const mins = parseInt(duration, 10);
+    if (mins >= 1 && mins <= 24 * 60) updates.lastDuration = mins;
+    if (category && this.getCategories().includes(category)) updates.lastCategory = category;
+    if (Object.keys(updates).length) this.save(updates);
+  },
+
+  getStudyMode() {
+    return this.get().studyMode === 'kaoyan' ? 'kaoyan' : 'all';
+  },
+
+  isKaoyanMode() {
+    return this.getStudyMode() === 'kaoyan';
+  },
+
+  setStudyMode(mode) {
+    this.save({ studyMode: mode === 'kaoyan' ? 'kaoyan' : 'all' });
   },
 
   addCategory(category) {

@@ -1,4 +1,4 @@
-// ==================== 8. 数据备份 ====================
+// ==================== 8. 备份 ====================
 function renderBackup() {
   const backups = Backup.getBackups();
   const recordCount = Records.getAll().length;
@@ -22,7 +22,7 @@ function renderBackup() {
   return `
     <div class="page-container page-fade-in">
       <div class="mb-8">
-        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">数据备份</h1>
+        <h1 class="text-2xl font-light text-coffee-700 tracking-tight">备份</h1>
         <p class="text-sm text-coffee-300 mt-1">导出导入数据 · 本地备份管理</p>
       </div>
 

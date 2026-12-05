@@ -10,14 +10,14 @@ const Router = {
 
   // 路由映射表
   routes: {
-    home: { title: '首页', render: renderHome },
-    today: { title: '今日学习', render: renderToday },
-    calendar: { title: '日历档案', render: renderCalendar },
-    stats: { title: '数据统计', render: renderStats },
-    notes: { title: '笔记资料库', render: renderNotes },
-    search: { title: '检索查询', render: renderSearch },
-    tasks: { title: '计划任务', render: renderTasks },
-    backup: { title: '数据备份', render: renderBackup },
+    home: { title: '概览', render: renderHome },
+    today: { title: '记录', render: renderToday },
+    calendar: { title: '日历', render: renderCalendar },
+    stats: { title: '学习轨迹', render: renderStats },
+    notes: { title: '笔记', render: renderNotes },
+    search: { title: '搜索', render: renderSearch },
+    tasks: { title: '任务', render: renderTasks },
+    backup: { title: '备份', render: renderBackup },
     settings: { title: '设置', render: renderSettings }
   },
 
@@ -62,12 +62,25 @@ const Router = {
 
     this.currentRoute = hash;
     document.title = `${route.title} - 每日学习记录`;
+    document.body.dataset.route = hash;
 
     const contentEl = document.getElementById('app-content');
 
     // 显示加载状态（仅对非首页显示轻量加载指示）
     if (Cache.loaded) {
-      contentEl.innerHTML = `<div class="page-container page-fade-in"><div class="flex items-center gap-3 text-coffee-300 text-sm"><div class="w-4 h-4 border-2 border-cream-400 border-t-clay-500 rounded-full animate-spin"></div>加载中...</div></div>`;
+      contentEl.innerHTML = `
+        <div class="page-container">
+          <div class="route-loading" role="status" aria-live="polite">
+            <span class="route-loading-mark" aria-hidden="true"></span>
+            <span>正在整理你的学习数据…</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // 顶栏先进入“同步中”，数据拉取完成后再恢复
+    if (window.UI && typeof UI.setSyncing === 'function') {
+      UI.setSyncing(true);
     }
 
     try {
@@ -85,6 +98,11 @@ const Router = {
 
       // 更新导航激活状态
       this.updateNavActive();
+
+      // 视觉层收尾：标题装饰、入场、侧栏进度、数字动画
+      if (window.UI && typeof UI.afterRender === 'function') {
+        UI.afterRender(hash, route.title);
+      }
 
       // 滚动到顶部
       window.scrollTo(0, 0);
@@ -105,6 +123,9 @@ const Router = {
       `;
     } finally {
       this._navigating = false;
+      if (window.UI && typeof UI.setSyncing === 'function') {
+        UI.setSyncing(false);
+      }
     }
   },
 
@@ -114,8 +135,10 @@ const Router = {
       const route = link.getAttribute('data-route');
       if (route === this.currentRoute) {
         link.classList.add('active');
+        link.setAttribute('aria-current', 'page');
       } else {
         link.classList.remove('active');
+        link.removeAttribute('aria-current');
       }
     });
   },

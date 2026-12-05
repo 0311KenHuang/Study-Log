@@ -92,6 +92,7 @@ class Command(BaseCommand):
                     duration=rng.choice([25, 30, 45, 60, 90, 120]),
                     content='示例学习记录，可通过后台或接口删除。',
                     category=category,
+                    kaoyan=category in ('英语', '数学'),
                 ))
         StudyRecord.objects.bulk_create(records)
 

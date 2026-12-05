@@ -49,6 +49,17 @@ async function clearAllData() {
 
 // ==================== 删除确认（await 完成后再刷新页面）====================
 
+async function toggleRecordKaoyan(id) {
+  const record = Cache.getRecords().find(item => String(item.id) === String(id));
+  if (!record) return;
+  try {
+    await Records.update(id, { kaoyan: !record.kaoyan });
+    await Router.navigate();
+  } catch (err) {
+    alert('更新考研标记失败：' + err.message);
+  }
+}
+
 async function deleteRecord(id) {
   if (!confirm('确定删除这条学习记录？')) return;
   await Records.delete(id);
@@ -122,6 +133,15 @@ function editRecord(id) {
           <input type="number" name="duration" value="${r.duration || ''}" class="input-field" min="1" required>
         </div>
       </div>
+      <label class="kaoyan-check">
+        <input type="hidden" name="kaoyan" value="0">
+        <input type="checkbox" name="kaoyan" value="1" ${r.kaoyan ? 'checked' : ''}>
+        <span class="kaoyan-check-box" aria-hidden="true"></span>
+        <span class="kaoyan-check-copy">
+          <strong>计入考研</strong>
+          <small>开启后，这条记录会进入考研模式</small>
+        </span>
+      </label>
       <div>
         <label class="block text-xs text-coffee-300 mb-1.5">详细内容</label>
         <textarea name="content" rows="3" class="input-field resize-none">${_escapeHtml(r.content)}</textarea>
@@ -143,6 +163,7 @@ function editRecord(id) {
         category: data.category,
         duration: parseInt(data.duration),
         content: data.content || '',
+        kaoyan: data.kaoyan,
       });
       closeEditModal();
       Router.navigate();
