@@ -1,265 +1,293 @@
-# 用功日志 · Study Log
+﻿# 用功日志 · Study Log
 
-> 记下每一段用功的时光 —— 一个轻量的全栈学习记录与追踪应用。
+[![CI](https://github.com/0311KenHuang/Study-Log/actions/workflows/ci.yml/badge.svg)](https://github.com/0311KenHuang/Study-Log/actions/workflows/ci.yml)
 
-简单好用的线上学习日记本，随手记录当日学习状态、难点、完成任务，搭配数据统计看清学习规律，稳步调整学习节奏。
+> 记下每一段用功的时光 —— 一个可自托管的个人学习台账。
+
+用功日志是一个 **Django + DRF + Vue 3** 的全栈学习记录应用：记录每日学习时长与内容，管理笔记和待办任务，用可视化学习轨迹看清时间去向，并把数据保存在自己的服务端 SQLite 数据库中。
+
+## 功能特性
+
+- **记录**：首页与记录页共用一条快速记录条，默认“现在结束”，选 25/45/60/90 分钟或自定义时长后自动倒推开始时间；开始、结束、时长三者联动，标题可留空，分类自动沿用上次选择。顶栏“开始专注”计时器跨页面保留，停止后自动回填快速记录条并给出可撤销的保存反馈；需要逐项填写时仍可展开旧详细表单。
+- **考研模式**：顶栏一键切换时间视角；记录时勾选“计入考研”，首页、记录、学习轨迹、日历和搜索中的时间统计与记录结果只聚焦考研投入，原有分类与笔记、任务仍保持全量。
+- **学习轨迹**：近 14 天趋势图带 y 轴、目标线和“无记录 / 今天”状态；分类改为同一时间窗口内的占比条与时长排行；配合本周与上周对比、目标达成率，先看见时间去了哪里，再决定下一步。
+- **笔记**：围绕“复盘”保留新建、标签筛选、全文搜索与笔记列表。
+- **任务**：优先级、截止日期、完成状态切换和本周任务概览。
+- **搜索与日历**：跨学习记录、笔记、任务检索；按月查看学习热力图并回看某天记录。
+- **数据备份**：服务端快照、全量 JSON 导出、JSON 导入、按快照恢复；覆盖前必须显式确认。
+- **演示数据**：`seed_demo` 管理命令可生成一段时间的示例数据，方便本地预览。
+- **健康检查**：`/api/health/` 同时检查 Web 服务与数据库连接，已接入 Render 健康检查。
+
+> 数据存储说明：学习记录、笔记、任务、分类、目标、备份和搜索历史保存在服务端 SQLite；浏览器 `localStorage` 只保存字号、目标等个性化设置和导出历史，不再是主数据源。
 
 ## 技术栈
 
 | 层级 | 技术 | 说明 |
 |------|------|------|
-| 后端 | Django 5.2 + Django REST Framework 3.17 | RESTful API 服务 |
-| 数据库 | SQLite | 开发环境轻量存储 |
-| 后台管理 | django-simpleui | 美化 Django Admin |
-| 跨域处理 | django-cors-headers | 允许前端跨域访问 |
-| 静态文件 | WhiteNoise | 生产环境静态文件服务 |
-| 应用服务器 | Gunicorn | 生产环境 WSGI 服务器 |
-| 门户前端 | Vue 3 + Vite + TypeScript | 品牌门户展示页（构建后由 Django 统一服务） |
-| 应用前端 | 原生 HTML + Tailwind CSS | 学习记录核心功能界面 |
-| 路由 | Vue Router (history) / 原生 JS (hash) | 前端页面切换 |
-| 部署平台 | Render.com | 免费自动部署 |
+| 后端 | Django 5.2 + Django REST Framework 3.17 | RESTful API |
+| 数据库 | SQLite | 单机轻量存储 |
+| 后台 | django-simpleui | Django Admin 美化 |
+| 跨域 | django-cors-headers | 开发环境默认放行，生产环境按需配置 |
+| 静态文件 | WhiteNoise | 生产环境静态文件服务与压缩 |
+| 应用服务器 | Gunicorn | 生产环境 WSGI |
+| 门户前端 | Vue 3 + Vite + TypeScript | 品牌门户，构建后由 Django 服务 |
+| 主应用前端 | 原生 HTML + Tailwind CSS + Vanilla JS | 学习记录核心界面，hash 路由 |
+| 部署 | Render.com | 免费层可一键部署 |
 
 ## 项目结构
 
-```
-企业官网开发实战/
-├── corporate_site/          # Django 项目配置
-│   ├── settings.py          # 项目设置(环境变量 / DRF / CORS / WhiteNoise / 静态文件)
-│   ├── urls.py              # 根路由(admin + api + study-tracker + portal)
-│   └── wsgi.py / asgi.py    # 部署入口
+```text
+Study-Log/
+├── corporate_site/                  # Django 项目配置
+│   ├── settings.py                  # 环境变量 / DRF / CORS / WhiteNoise / 静态文件
+│   ├── urls.py                      # admin + api + study-tracker + portal
+│   └── wsgi.py / asgi.py
 │
-├── main/                     # 核心业务 App
-│   ├── models.py            # 7 张数据表(学习记录/笔记/任务/分类/目标/备份/搜索历史)
-│   ├── views.py             # DRF ViewSet + 统计聚合接口
-│   ├── serializers.py       # 序列化器
-│   ├── urls.py              # API 路由注册
-│   └── migrations/          # 数据库迁移文件
+├── main/                            # 核心业务 App
+│   ├── models.py                    # 7 个模型：记录/笔记/任务/分类/目标/备份/搜索历史
+│   ├── views.py                     # ViewSet、统计聚合、备份导入导出、健康检查
+│   ├── serializers.py               # 序列化与字段校验
+│   ├── urls.py                      # DRF Router 与 /api/health/
+│   ├── tests.py                     # 22 项 API 测试
+│   ├── admin.py                     # Admin 注册
+│   ├── migrations/                  # 数据库迁移（含 start_time、kaoyan 字段）
+│   └── management/commands/
+│       └── seed_demo.py             # 演示数据命令
 │
-├── frontend/                 # 前端项目
-│   ├── src/                  # Vue 3 门户源码
-│   │   ├── views/           # 首页 / 关于 / 产品 / 联系
-│   │   ├── router/          # 路由配置(base: /portal/)
-│   │   ├── App.vue          # 根组件(导航栏 + 页脚)
-│   │   ├── main.ts          # 前端入口
-│   │   ├── style.css        # 全局样式
-│   │   └── shims-vue.d.ts   # Vue 类型声明
-│   ├── dist/                 # Vue 构建产物(已提交，部署时需要)
-│   │   ├── index.html       # SPA 入口
-│   │   └── portal/assets/   # 构建后的 JS/CSS
-│   ├── study-tracker/        # 学习追踪应用(原生 JS + Tailwind)
-│   │   ├── index.html       # 主页面(含 8 个功能模块)
-│   │   ├── css/styles.css
+├── frontend/
+│   ├── src/                         # Vue 3 门户源码
+│   ├── dist/                        # Vue 构建产物（已提交，部署时使用）
+│   ├── study-tracker/               # 原生 JS 主应用
+│   │   ├── index.html
+│   │   ├── css/
+│   │   │   ├── styles.css           # 基础组件与旧版样式
+│   │   │   ├── atelier.css          # 编辑部式视觉系统、响应式与动效
+│   │   │   └── quick-capture.css    # 快速记录条、顶栏计时器与轻提示
 │   │   └── js/
-│   │       ├── app.js       # 应用入口
-│   │       ├── router.js    # 前端路由(hash)
-│   │       ├── pages.js     # 页面渲染逻辑
-│   │       └── data.js      # 数据交互层(API 调用，相对路径 /api)
-│   ├── vite.config.ts       # Vite 配置(base: /static/，assetsDir: portal/assets)
-│   └── package.json
+│   │       ├── app.js               # 初始化、事件绑定、错误页
+│   │       ├── quick-capture.js     # 快速记录、时间联动、专注计时器
+│   │       ├── ui.js                # 页面装饰、侧栏、同步状态、快捷指令
+│   │       ├── router.js            # hash 路由
+│   │       ├── pages-home.js        # 概览与快速记录
+│   │       ├── pages-today.js       # 今日学习
+│   │       ├── pages-calendar.js    # 日历视图
+│   │       ├── pages-stats.js       # 学习轨迹与可视化统计
+│   │       ├── pages-notes.js       # 笔记资料库
+│   │       ├── pages-search.js      # 全局检索
+│   │       ├── pages-tasks.js       # 计划任务
+│   │       ├── pages-backup.js      # 数据备份
+│   │       ├── pages-settings.js    # 设置
+│   │       ├── pages-edit.js        # 编辑弹窗
+│   │       └── data.js              # API 封装、缓存、日期与备份逻辑
+│   ├── package.json
+│   ├── package-lock.json
+│   └── vite.config.ts
 │
-├── assets/                   # 品牌素材(Logo)
-├── manage.py                 # Django 管理入口
-├── requirements.txt          # Python 依赖清单
-├── Procfile                  # 部署启动命令(Gunicorn)
-├── render.yaml               # Render.com 部署配置
-├── .python-version           # Python 版本声明
-├── .gitignore                # Git 忽略规则
-└── README.md                 # 本文件
+├── .github/workflows/ci.yml         # 后端测试 + 前端构建 + JS 语法检查
+├── .env.example                     # 环境变量模板（不会自动加载）
+├── assets/                          # 品牌素材
+├── manage.py
+├── requirements.txt
+├── Procfile                         # Gunicorn 启动命令
+├── render.yaml                      # Render 部署配置
+└── README.md
 ```
-
-## 访问地址
-
-所有页面由 Django 单服务统一提供，无需单独启动前端服务：
-
-| 地址 | 页面 | 说明 |
-|------|------|------|
-| `http://127.0.0.1:8000/` | study-tracker | 用功日志主应用（学习记录/笔记/任务等） |
-| `http://127.0.0.1:8000/#today` | 今日学习 | study-tracker hash 路由 |
-| `http://127.0.0.1:8000/#stats` | 数据统计 | study-tracker hash 路由 |
-| `http://127.0.0.1:8000/#tasks` | 计划任务 | study-tracker hash 路由 |
-| `http://127.0.0.1:8000/portal/` | Vue 门户首页 | 品牌展示页（Hero + 功能卡片） |
-| `http://127.0.0.1:8000/portal/about/` | 关于我们 | Vue 门户子路由 |
-| `http://127.0.0.1:8000/portal/products/` | 产品服务 | Vue 门户子路由 |
-| `http://127.0.0.1:8000/portal/contact/` | 联系我们 | Vue 门户子路由 |
-| `http://127.0.0.1:8000/api/` | REST API | DRF 接口列表 |
-| `http://127.0.0.1:8000/admin/` | 后台管理 | Django Admin (SimpleUI) |
-
-### 门户与主应用的路由对接
-
-Vue 门户首页的按钮和功能卡片已对接到 study-tracker 的功能页面：
-
-| 门户页面元素 | 点击后跳转到 | study-tracker 功能 |
-|-------------|-------------|-------------------|
-| "开始记录"按钮 | `/#today` | 今日学习页面 |
-| "随手记录"卡片 | `/#today` | 今日学习页面 |
-| "数据统计"卡片 | `/#stats` | 数据统计页面 |
-| "稳步调整"卡片 | `/#tasks` | 计划任务页面 |
-| "了解更多"按钮 | `/portal/about/` | 保持在 Vue 门户内 |
-
-## 核心功能
-
-### 学习记录管理
-- **今日学习** — 快速记录当日学习主题、时长、内容与分类
-- **日历档案** — 按日期浏览历史学习记录
-- **数据统计** — 今日 / 本周 / 本月时长汇总、连续打卡天数、分类分布、趋势图表
-
-### 笔记与任务
-- **笔记资料库** — 知识点摘抄、错题笔记，支持标签分类与全文搜索
-- **计划任务** — 学习待办清单，支持优先级、截止日期、完成状态切换
-
-### 数据管理
-- **检索查询** — 跨记录 / 笔记 / 任务的统一搜索
-- **数据备份** — 一键备份所有学习数据
-- **分类管理** — 自定义学习分类与颜色标识
-- **目标设置** — 每日 / 每周 / 每月学习时长目标
-
-## API 接口概览
-
-所有接口前缀为 `/api/`，基于 DRF ViewSet 自动生成：
-
-| 端点 | 功能 | 自定义 Action |
-|------|------|---------------|
-| `/api/records/` | 学习记录 CRUD | `stats/`(统计概览)、`today/`(今日记录)、`daily_stats/`(每日趋势) |
-| `/api/notes/` | 学习笔记 CRUD | `search/`(全文搜索)、`all_tags/`(所有标签) |
-| `/api/tasks/` | 学习任务 CRUD | `toggle/`(切换完成)、`stats/`(任务统计) |
-| `/api/categories/` | 学习分类 CRUD | |
-| `/api/goals/` | 学习目标 CRUD | |
-| `/api/backups/` | 数据备份 CRUD | |
-| `/api/search-history/` | 搜索历史 CRUD | |
 
 ## 快速开始
 
-### 环境要求
-
-- Python 3.10+
-- Node.js 18+（修改 Vue 门户源码后重新构建时需要）
-- Git
-
-### 本地开发(推荐)
-
-study-tracker 和 Vue 门户都已整合到 Django 中，只需启动一个服务即可访问全部页面和 API：
+环境要求：Python 3.10+（推荐 3.12）、Node.js 20+（推荐 22；仅修改 Vue 门户或重新构建时需要）。
 
 ```bash
 # 1. 创建并激活虚拟环境
-python -m venv venv
+python -m venv .venv
 
-# Windows
-venv\Scripts\activate
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
 # macOS / Linux
-source venv/bin/activate
+source .venv/bin/activate
 
-# 2. 安装依赖
+# 2. 安装后端依赖
 pip install -r requirements.txt
 
 # 3. 执行数据库迁移
-python manage.py makemigrations
 python manage.py migrate
 
-# 4. 创建超级用户(可选，用于访问后台)
+# 4. 可选：生成演示数据（默认数据库已有记录时跳过）
+python manage.py seed_demo --days 30
+
+# 5. 可选：创建后台管理员
 python manage.py createsuperuser
 
-# 5. 启动开发服务器
+# 6. 启动
 python manage.py runserver
+```
+
+打开 <http://127.0.0.1:8000/> 即可使用主应用。
+
+### 主要访问地址
+
+| 地址 | 说明 |
+|------|------|
+| `/` | study-tracker 主应用 |
+| `/#today` | 记录 |
+| `/#stats` | 学习轨迹 |
+| `/#notes` | 笔记 |
+| `/#calendar` | 日历（更多工具） |
+| `/#search` | 搜索（更多工具） |
+| `/#tasks` | 任务（更多工具） |
+| `/#backup` | 数据备份 |
+| `/#settings` | 设置 |
+| `/portal/` | Vue 品牌门户 |
+| `/api/` | DRF API 列表 |
+| `/api/health/` | 健康检查 |
+| `/admin/` | Django Admin |
+
+### 演示数据命令
+
+```bash
+# 生成最近 30 天数据；数据库已有学习记录时默认跳过
+python manage.py seed_demo --days 30
+
+# 强制追加一批数据
+python manage.py seed_demo --days 30 --force
+
+# 固定随机种子，便于复现
+python manage.py seed_demo --days 30 --force --seed 42
 ```
 
 ### 修改 Vue 门户后重新构建
 
-如果修改了 Vue 门户源码（`frontend/src/` 下的文件），需要重新构建：
-
 ```bash
 cd frontend
-npm install        # 首次或依赖变更时
-npm run build      # 构建到 dist/ 目录
+npm ci
+npm run build
 cd ..
-python manage.py collectstatic --noinput  # 重新收集静态文件
+python manage.py collectstatic --noinput
 ```
 
-构建后刷新浏览器即可看到更新。study-tracker 的代码不需要构建，改完直接刷新即可。
+study-tracker 使用原生 JS，不需要构建；修改后刷新浏览器即可。`index.html` 中的脚本带有版本查询串，发布前可统一更新以避免缓存。界面层分为 `css/styles.css`（基础组件）与 `css/atelier.css`（视觉系统）；主导航只保留概览、记录、学习轨迹、笔记四项，日历、任务、搜索、备份、设置收进侧栏“更多工具”。`js/ui.js` 负责页面章节标识、顶栏同步状态、移动端导航抽屉、更多工具自动展开与 `Ctrl/Cmd+K` 快捷指令面板。
 
-### Vue 门户独立开发模式(可选)
-
-如需使用 Vite 热更新开发 Vue 门户页面：
+## 测试与 CI
 
 ```bash
+# Django 配置检查
+python manage.py check
+
+# 检查是否有未生成的迁移
+python manage.py makemigrations --check --dry-run
+
+# 运行后端测试（当前 21 项）
+python manage.py test -v 2
+
+# 前端依赖、构建与 JS 语法检查
 cd frontend
-npm run dev
+npm ci
+npm run build
+cd ..
+for f in frontend/study-tracker/js/*.js; do node --check "$f"; done
 ```
 
-Vite 开发服务器运行在 `http://localhost:5173`，已配置 `/api` 和 `/static` 代理到 Django 8000 端口。
+`.github/workflows/ci.yml` 会在 push / PR 到 `main` 时执行：
 
-## 生产部署(Render.com)
+- Python 3.12：安装依赖、`manage.py check`、迁移检查、21 项测试、`DEBUG=False` 下的 `collectstatic`。
+- Node.js 22：`npm ci`、`npm run build`、全部 study-tracker 脚本的 `node --check`。
 
-本项目已配置好 Render.com 一键部署，支持自动构建和持续部署。
+## API 概览
 
-### 部署步骤
+所有接口前缀为 `/api/`。当前 API 使用 `AllowAny`，没有用户鉴权，适合个人自用或内网部署。
 
-1. 将代码推送到 GitHub 仓库
-2. 在 [render.com](https://render.com) 注册并连接 GitHub 账号
-3. 创建 Web Service，选择本仓库
-4. 配置项会从 `render.yaml` 自动读取：
-   - **Build**: `pip install -r requirements.txt` → `cd frontend && npm install && npm run build && cd ..` → `python manage.py collectstatic --noinput` → `python manage.py migrate`
-   - **Start**: `gunicorn corporate_site.wsgi:application`
-5. 添加环境变量：
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/api/health/` | GET | 健康检查，数据库异常时返回 503 |
+| `/api/records/` | GET/POST/PATCH/DELETE | 学习记录 CRUD |
+| `/api/records/?date=&category=&start_date=&end_date=&q=&kaoyan=1` | GET | 按日期、分类、区间、关键词、考研标记筛选 |
+| `/api/records/today/` | GET | 今日记录与总时长 |
+| `/api/records/stats/?days=14&kaoyan=1` | GET | 今日/本周/本月汇总、连续打卡、分类统计、趋势；`days` 上限 365；`kaoyan=1` 只看考研记录 |
+| `/api/records/daily_stats/?days=30&kaoyan=1` | GET | 每日时长趋势；`kaoyan=1` 只看考研记录 |
+| `/api/notes/` | GET/POST/PATCH/DELETE | 笔记 CRUD；支持 `?tag=` |
+| `/api/notes/search/?q=&record=1` | GET | 笔记全文搜索；`record=1` 时写入搜索历史 |
+| `/api/notes/all_tags/` | GET | 全部标签（去重排序） |
+| `/api/tasks/` | GET/POST/PATCH/DELETE | 任务 CRUD；支持 `?completed=&priority=&due_date=` |
+| `/api/tasks/{id}/toggle/` | POST | 切换完成状态 |
+| `/api/tasks/stats/` | GET | 任务总数、已完成、完成率 |
+| `/api/tasks/completed/` | DELETE | 批量删除已完成任务 |
+| `/api/categories/` | GET/POST/PATCH/DELETE | 学习分类 CRUD |
+| `/api/goals/` | GET/POST/PATCH/DELETE | 学习目标 CRUD |
+| `/api/search-history/` | GET/POST/PATCH/DELETE | 搜索历史 CRUD |
+| `/api/backups/` | GET/POST/PATCH/DELETE | 备份元数据 CRUD |
+| `/api/backups/export/` | GET | 导出全量 JSON（记录/笔记/任务/分类/目标/设置） |
+| `/api/backups/import/` | POST | 导入并覆盖，需 `{"confirm": true, "data": {...}}` |
+| `/api/backups/create/` | POST | 把当前数据保存为服务端快照 |
+| `/api/backups/{id}/restore/` | POST | 用快照覆盖当前数据，需 `{"confirm": true}` |
 
-| 变量名 | 值 | 说明 |
-|--------|-----|------|
-| `SECRET_KEY` | 自定义随机字符串 | Django 密钥 |
-| `DEBUG` | `False` | 关闭调试模式 |
-| `ALLOWED_HOSTS` | `*` | 允许的访问域名 |
+日期参数格式为 `YYYY-MM-DD`；非法日期、非法 `days`、非法优先级会返回 400，而不是 500。
 
-6. 部署完成后获得公网地址，如 `https://study-log-xxxx.onrender.com`
+## 环境变量
 
-### 部署架构
+Django 直接读取进程环境变量，**不会自动加载 `.env` 文件**。`.env.example` 只是模板；本地可在 PowerShell 中 `$env:SECRET_KEY="..."`，Render 则在控制台配置。
 
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `SECRET_KEY` | 开发用内置值 | `DEBUG=False` 时必须显式设置，否则启动失败 |
+| `DEBUG` | `True` | 生产环境设为 `False` |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | 逗号分隔 |
+| `CORS_ALLOW_ALL_ORIGINS` | 跟随 `DEBUG` | 生产默认 `False`；仅前后端分离时需要 |
+| `CORS_ALLOWED_ORIGINS` | 空 | 逗号分隔的允许来源 |
+| `CSRF_TRUSTED_ORIGINS` | 空 | 逗号分隔，例如 `https://study-log.example.com` |
+
+`DEBUG=False` 时还会启用 Secure Cookie、`SECURE_CONTENT_TYPE_NOSNIFF` 和 `X_FRAME_OPTIONS=DENY`；`SECURE_PROXY_SSL_HEADER` 已适配 Render 等反向代理。
+
+## 生产部署（Render.com）
+
+`render.yaml` 已包含构建、启动、健康检查与环境变量配置：
+
+```text
+Build:
+  pip install -r requirements.txt
+  cd frontend && npm ci && npm run build && cd ..
+  python manage.py collectstatic --noinput
+  python manage.py migrate
+
+Start:
+  gunicorn corporate_site.wsgi:application
+
+Health Check:
+  /api/health/
 ```
-用户浏览器
-    ↓ HTTPS
-Render.com CDN
-    ↓
-Gunicorn (WSGI 服务器)
-    ↓
-Django 应用
-    ├── /api/*          → DRF ViewSet (JSON API)
-    ├── /static/*       → WhiteNoise (静态文件: study-tracker + Vue 构建产物)
-    ├── /portal/        → Vue 门户首页 (SPA)
-    ├── /portal/*       → Vue 门户子路由 (about/products/contact)
-    ├── /admin/         → Django Admin (后台管理)
-    └── /              → study-tracker (主应用前端页面)
-    ↓
-SQLite 数据库
-```
 
-### 部署相关文件说明
+部署步骤：
 
-| 文件 | 作用 |
-|------|------|
-| `Procfile` | 定义启动命令 `gunicorn corporate_site.wsgi:application` |
-| `render.yaml` | Render.com 服务配置(构建命令含 npm build、环境变量) |
-| `requirements.txt` | Python 依赖清单(含 gunicorn、whitenoise) |
-| `.python-version` | 声明 Python 版本 |
-| `corporate_site/settings.py` | 支持环境变量配置 SECRET_KEY / DEBUG / ALLOWED_HOSTS |
-| `frontend/dist/` | Vue 构建产物(已提交到 Git，部署时使用) |
-| `frontend/vite.config.ts` | Vite 配置(base: `/static/`，assetsDir: `portal/assets`) |
+1. 把仓库推送到 GitHub；
+2. 在 Render 创建 Web Service 并连接仓库；
+3. 确认 `SECRET_KEY` 使用 `generateValue` 或手动设置随机值；
+4. 设置 `DEBUG=False`、`ALLOWED_HOSTS` 为实际域名；
+5. 如需自定义域名，补充 `CSRF_TRUSTED_ORIGINS`；
+6. 部署完成后访问 `/api/health/`，应返回 `{"status": "ok", "database": true, ...}`。
 
-### 免费层限制
+### 部署限制
 
-- 服务在 15 分钟无访问后自动休眠，下次访问需等待 30-60 秒唤醒
-- SQLite 数据库在重新部署时会重置(如需持久数据，建议升级 PostgreSQL)
-- 每月 750 小时免费实例时间
+- Render 免费实例 15 分钟无访问会休眠，首次唤醒需要几十秒。
+- 免费层磁盘不是持久化存储，重新部署可能重置 SQLite 数据。重要数据请定期使用“导出数据”下载 JSON，或改用 PostgreSQL / 持久化磁盘。
+- 当前没有登录与权限控制，所有 API 对访问者开放。请不要把包含真实个人数据的实例直接公开到公网；如需公开，先加认证与访问限制。
 
 ## 开发说明
 
-- 后端时区已设为 `Asia/Shanghai`，语言为简体中文
-- CORS 已全局放行，方便前后端分离开发
-- `DEBUG` 默认为 `True`(开发模式)，通过环境变量 `DEBUG=False` 切换生产模式
-- `SECRET_KEY` 支持环境变量覆盖，生产环境务必设置
-- `ALLOWED_HOSTS` 支持环境变量配置，默认 `localhost,127.0.0.1`
-- study-tracker 的 API 地址使用相对路径 `/api`，自动适配任何域名
-- 静态文件由 Django 统一管理，`STATICFILES_DIRS` 注册了 `frontend/study-tracker` 和 `frontend/dist`
-- Vue 门户构建产物放在 `frontend/dist/` 下，通过 `/static/portal/assets/` 访问
-- Vue Router 使用 history 模式，base 设为 `/portal/`
-- 生产环境使用 WhiteNoise 提供静态文件服务，无需 Nginx
+- 时区为 `Asia/Shanghai`，语言为简体中文；后端统计使用 `timezone.localdate()`。
+- 前端所有“日期字符串”按本地时区格式化，避免 `toISOString()` 在凌晨出现前一天的问题。
+- 记录表单支持 `start_time`（`HH:MM`），未填写时在今日时间线归入“未标注时段”，不再默认落到 12:00。
+- 记录的 `kaoyan` 布尔字段表示“是否计入考研”，与分类正交；前端顶栏的考研模式只改变时间视角，不复制或改写记录。
+- 删除、恢复、导入等写操作在前端均 `await` 后端响应后再刷新缓存，避免界面状态回跳。
+- 备份导出会并行拉取记录、笔记、任务、分类、目标与本地设置；导入只提交 payload 中实际存在的字段。
+- 新增或修改模型后运行 `python manage.py makemigrations`，并提交迁移文件；CI 会检查遗漏迁移。
+- 生产静态文件使用 Django 5.2 的 `STORAGES` 配置与 WhiteNoise 压缩存储，不再使用已移除的 `STATICFILES_STORAGE`。
+
+## 已知限制
+
+- 单用户设计，没有账号体系、权限隔离和多租户。
+- SQLite 适合单实例、小数据量；高并发或多实例部署应迁移 PostgreSQL。
+- Tailwind 通过 CDN 引入，浏览器控制台会出现“不建议生产使用”的警告；对性能有要求时可改为本地构建。
+- API 暂未分页，数据量很大时需要补充分页与索引优化。
 
 ## 许可证
 
-本项目仅用于学习实践用途。
+本项目仅用于学习实践用途。`记录今天` 按钮样式来自 Uiverse.io by vinodjangid07，遵循 MIT License。

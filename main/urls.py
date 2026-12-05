@@ -1,11 +1,12 @@
 """
 main/urls.py - API 路由注册
 """
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 from .views import (
     StudyRecordViewSet, StudyNoteViewSet, StudyTaskViewSet,
     StudyCategoryViewSet, StudyGoalViewSet, StudyBackupViewSet,
-    SearchHistoryViewSet
+    SearchHistoryViewSet, health
 )
 
 router = DefaultRouter()
@@ -17,4 +18,7 @@ router.register(r'goals', StudyGoalViewSet, basename='goal')
 router.register(r'backups', StudyBackupViewSet, basename='backup')
 router.register(r'search-history', SearchHistoryViewSet, basename='search-history')
 
-urlpatterns = router.urls
+urlpatterns = [
+    path('health/', health, name='health'),
+    *router.urls,
+]

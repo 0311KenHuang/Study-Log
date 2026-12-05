@@ -1,115 +1,244 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="用功日志：记录每日学习时长、笔记与计划，用日历和统计看清自己的学习节奏。">
+  <meta name="theme-color" content="#211e1a">
+  <link rel="icon" href="/static/logo_icon.jpg" type="image/jpeg">
   <title>用功日志 - 记下每一段用功的时光</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- 自定义配置：温暖米色调，引用 Vue 项目配色概念 -->
+  <!-- 自定义配置：暖纸、深墨、陶土橙 -->
   <script>
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            // 温暖米色背景系
             cream: {
-              50: '#fffaf3',
-              100: '#fdf5ea',
-              200: '#fdeede',
-              300: '#f5e6d3',
-              400: '#f0e4d3',
+              50: '#f4efe6',
+              100: '#f8f1e7',
+              200: '#eee5d8',
+              300: '#e4d7c7',
+              400: '#d6c6b2',
             },
-            // 深咖文字系
             coffee: {
-              100: '#e8dccf',
-              300: '#a89888',
-              400: '#8a7a6e',
-              500: '#6b5b4f',
-              600: '#524439',
-              700: '#3d3229',
-              800: '#2a2218',
+              100: '#e7ded1',
+              300: '#a89b8b',
+              400: '#8b7f70',
+              500: '#6f6457',
+              600: '#4a4238',
+              700: '#2b261f',
+              800: '#1d1a16',
             },
-            // 暖橙主色系（品牌色）
             clay: {
-              100: '#faeee3',
-              300: '#e8a87c',
-              400: '#d97f55',
-              500: '#c38d6b',
-              600: '#b07a58',
-              700: '#8f5f42',
+              100: '#f4e2d9',
+              300: '#dfa27e',
+              400: '#d47c56',
+              500: '#c8552f',
+              600: '#a94325',
+              700: '#8f3a22',
             },
-            // 辅助雾蓝（保留少量用于数据可视化区分）
             mist: {
-              300: '#b0bec8',
-              400: '#8fa3b8',
-              500: '#7a90a5',
+              300: '#b9c2b4',
+              400: '#8d9c84',
+              500: '#70806b',
             },
           },
           fontFamily: {
-            sans: ['system-ui', '-apple-system', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+            sans: ['Aptos', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'sans-serif'],
           },
           boxShadow: {
-            'soft': '0 1px 8px rgba(195, 141, 107, 0.06)',
-            'soft-md': '0 4px 16px rgba(195, 141, 107, 0.1)',
-            'soft-lg': '0 8px 30px rgba(195, 141, 107, 0.18)',
+            'soft': '0 1px 8px rgba(29, 26, 22, 0.05)',
+            'soft-md': '0 10px 28px rgba(29, 26, 22, 0.08)',
+            'soft-lg': '0 24px 60px rgba(29, 26, 22, 0.14)',
           },
         }
       }
     }
   </script>
-  <link rel="stylesheet" href="/static/css/styles.css">
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261204l">
+  <link rel="stylesheet" href="/static/css/atelier.css?v=20261204l">
+  <link rel="stylesheet" href="/static/css/quick-capture.css?v=20261204l">
 </head>
-<body class="bg-cream-50 text-coffee-700 font-sans antialiased">
+<body class="bg-cream-50 text-coffee-700 font-sans antialiased" data-route="home">
 
-  <!-- 顶部导航栏 - 引用 Vue 项目风格 -->
-  <nav id="navbar" class="sticky top-0 z-50 bg-cream-50 border-b border-cream-400 shadow-soft">
-    <div class="max-w-[1440px] mx-auto px-8">
-      <div class="flex items-center justify-between h-16">
-        <!-- 品牌 Logo -->
-        <div class="flex items-center gap-2.5 shrink-0">
-          <img src="/static/logo_icon.jpg" alt="用功日志" class="w-9 h-9 rounded-lg object-cover" />
-          <div class="flex flex-col leading-tight">
-            <span class="text-base font-semibold tracking-wide text-coffee-700">用功日志</span>
-            <span class="text-[10px] text-clay-500 tracking-wider">记下每一段用功的时光</span>
+  <a class="skip-link" href="#app-content">跳到主要内容</a>
+
+  <div class="app-shell">
+    <!-- 移动端导航遮罩 -->
+    <div id="nav-scrim" class="nav-scrim" hidden></div>
+
+    <!-- 桌面侧栏 / 移动端抽屉 -->
+    <aside id="sidebar" class="sidebar" aria-label="主导航">
+      <a href="#home" class="brand" aria-label="用功日志首页">
+        <span class="brand-mark">
+          <img src="/static/logo_icon.jpg" alt="" />
+        </span>
+        <span class="brand-copy">
+          <strong>用功日志</strong>
+          <small>STUDY LOG</small>
+        </span>
+      </a>
+
+      <nav id="nav-links" class="sidebar-nav">
+        <a href="#home" data-route="home" data-label="概览" class="nav-item">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.75 10.5 12 3.75l8.25 6.75v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5V10.5Z"/><path d="M9.75 20.25v-6h4.5v6"/></svg>
+          <span class="nav-label">概览</span>
+          <span class="nav-index">01</span>
+        </a>
+        <a href="#today" data-route="today" data-label="记录" class="nav-item">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 7.5V12l3 2.25"/></svg>
+          <span class="nav-label">记录</span>
+          <span class="nav-index">02</span>
+        </a>
+        <a href="#stats" data-route="stats" data-label="学习轨迹" class="nav-item">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5v-6M9.75 19.5V8.25M15 19.5v-9M20.25 19.5V5.25"/><path d="M3 19.5h18"/></svg>
+          <span class="nav-label">学习轨迹</span>
+          <span class="nav-index">03</span>
+        </a>
+        <a href="#notes" data-route="notes" data-label="笔记" class="nav-item">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.25 4.5A1.5 1.5 0 0 1 6.75 3h10.5a1.5 1.5 0 0 1 1.5 1.5v16.5l-3-2.25-3 2.25-3-2.25-3 2.25V4.5Z"/><path d="M9 7.5h6M9 11.25h6"/></svg>
+          <span class="nav-label">笔记</span>
+          <span class="nav-index">04</span>
+        </a>
+
+        <details id="nav-more" class="nav-more">
+          <summary class="nav-item nav-more-summary" data-label="更多工具">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.2"/><rect x="14" y="4" width="6" height="6" rx="1.2"/><rect x="4" y="14" width="6" height="6" rx="1.2"/><rect x="14" y="14" width="6" height="6" rx="1.2"/></svg>
+            <span class="nav-label">更多工具</span>
+            <span class="nav-more-caret" aria-hidden="true">+</span>
+          </summary>
+          <div class="nav-more-list">
+            <a href="#calendar" data-route="calendar" data-label="日历" class="nav-item nav-item-utility">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.75" y="5.25" width="16.5" height="15" rx="2"/><path d="M7.5 3.75v3M16.5 3.75v3M3.75 9.75h16.5M8.25 13.5h.01M12 13.5h.01M15.75 13.5h.01M8.25 16.5h.01M12 16.5h.01"/></svg>
+              <span class="nav-label">日历</span>
+            </a>
+            <a href="#tasks" data-route="tasks" data-label="任务" class="nav-item nav-item-utility">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="m8.25 12.25 2.5 2.5 5-5.5"/></svg>
+              <span class="nav-label">任务</span>
+            </a>
+            <a href="#search" data-route="search" data-label="搜索" class="nav-item nav-item-utility">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.5 15.5 4.25 4.25"/></svg>
+              <span class="nav-label">搜索</span>
+            </a>
+            <a href="#backup" data-route="backup" data-label="备份" class="nav-item nav-item-utility">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 7.5 12 3.75l7.5 3.75V16.5L12 20.25 4.5 16.5V7.5Z"/><path d="m4.5 7.5 7.5 3.75 7.5-3.75M12 11.25v9"/></svg>
+              <span class="nav-label">备份</span>
+            </a>
+            <a href="#settings" data-route="settings" data-label="设置" class="nav-item nav-item-utility">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 7.5h15M4.5 16.5h15"/><circle cx="9" cy="7.5" r="2.25"/><circle cx="15" cy="16.5" r="2.25"/></svg>
+              <span class="nav-label">设置</span>
+            </a>
+          </div>
+        </details>
+      </nav>
+
+      <div class="sidebar-note">
+        <div class="side-label">
+          <span id="sidebar-focus-label">今日专注</span>
+          <strong id="sidebar-today">0 分钟</strong>
+        </div>
+        <div class="side-progress">
+          <span id="sidebar-progress" class="side-progress-fill"></span>
+        </div>
+        <div class="side-progress-meta">
+          <span id="sidebar-goal">目标 120 分钟</span>
+          <span id="sidebar-date">2026.12.03</span>
+        </div>
+      </div>
+
+      <div class="sidebar-foot">
+        <span>LOCAL-FIRST</span>
+        <span>V1.2</span>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <!-- 顶栏 -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="nav-toggle" class="nav-toggle" type="button" aria-label="打开导航" aria-expanded="false" aria-controls="sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <a href="#home" class="topbar-brand" aria-label="用功日志首页">
+            <img src="/static/logo_icon.jpg" alt="" />
+            <span>用功日志</span>
+          </a>
+          <div class="crumb">
+            <span class="crumb-root">STUDY LOG</span>
+            <span class="crumb-sep">/</span>
+            <span id="topbar-title">今日概览</span>
           </div>
         </div>
 
-        <!-- 导航链接 -->
-        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar" id="nav-links">
-          <a href="#home" data-route="home" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">首页</a>
-          <a href="#today" data-route="today" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">今日学习</a>
-          <a href="#calendar" data-route="calendar" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">日历档案</a>
-          <a href="#stats" data-route="stats" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">数据统计</a>
-          <a href="#notes" data-route="notes" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">笔记资料库</a>
-          <a href="#search" data-route="search" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">检索查询</a>
-          <a href="#tasks" data-route="tasks" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">计划任务</a>
-          <a href="#backup" data-route="backup" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">数据备份</a>
-          <a href="#settings" data-route="settings" class="nav-item px-3 py-1.5 text-[13px] text-coffee-500 rounded-md transition-colors">设置</a>
+        <div class="topbar-right">
+          <button id="focus-timer" class="focus-timer" type="button" aria-label="开始专注计时" aria-pressed="false" data-state="idle" title="开始专注计时">
+            <span class="focus-timer-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.4v13.2L19 12 8 5.4Z"/></svg>
+            </span>
+            <span class="focus-timer-copy">
+              <strong>开始专注</strong>
+              <small>计时</small>
+            </span>
+            <span id="focus-timer-elapsed" class="focus-timer-elapsed" hidden>00:00</span>
+          </button>
+          <button id="mode-toggle" class="mode-toggle" type="button" aria-pressed="false" aria-label="切换考研模式" title="只看计入考研的学习时间">
+            <span class="mode-toggle-mark" aria-hidden="true">研</span>
+            <span class="mode-toggle-copy">
+              <strong>考研模式</strong>
+              <small>只看考研投入</small>
+            </span>
+            <span class="mode-toggle-switch" aria-hidden="true"><span></span></span>
+          </button>
+          <span id="sync-status" class="sync-status"><span class="sync-dot"></span><span id="sync-label">数据已同步</span></span>
+          <span id="topbar-date" class="topbar-date"></span>
+          <button id="command-trigger" class="topbar-command" type="button" aria-label="打开快捷指令" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.75" cy="10.75" r="6.25"/><path d="m15.5 15.5 4.25 4.25"/></svg>
+            <span>快捷指令</span>
+            <kbd>Ctrl K</kbd>
+          </button>
         </div>
-      </div>
-    </div>
-  </nav>
+      </header>
 
-  <!-- 主内容区 -->
-  <main id="app-content" class="min-h-screen">
-    <!-- 页面内容由 JS 动态渲染 -->
-  </main>
+      <!-- 主内容区 -->
+      <main id="app-content" tabindex="-1" class="min-h-screen">
+        <!-- 页面内容由 JS 动态渲染 -->
+      </main>
 
-  <!-- 页脚 - 引用 Vue 项目风格 -->
-  <footer class="text-center py-10 px-8 bg-cream-50 border-t border-cream-400 text-coffee-400">
-    <div class="flex items-center justify-center gap-2.5 mb-3 text-coffee-700 text-base font-medium">
-      <img src="/static/logo_icon.jpg" alt="用功日志" class="w-8 h-8 rounded-md object-cover" />
-      <span>用功日志 · 记下每一段用功的时光</span>
+      <!-- 页脚 -->
+      <footer class="app-footer">
+        <div class="app-footer-brand">
+          <img src="/static/logo_icon.jpg" alt="" />
+          <span>用功日志 · 记下每一段用功的时光</span>
+        </div>
+        <div class="app-footer-meta">
+          <span>© <span id="footer-year"></span></span>
+          <span>数据留在自己的服务端</span>
+        </div>
+      </footer>
     </div>
-    <p class="text-sm text-coffee-300">© <span id="footer-year"></span> 用功日志 - 保留所有权利</p>
-  </footer>
+  </div>
+
+  <!-- 全局轻提示容器：保存成功、撤销反馈 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模块脚本（带版本号防缓存） -->
-  <script src="/static/js/data.js?v=20260722a"></script>
-  <script src="/static/js/pages.js?v=20260722a"></script>
-  <script src="/static/js/router.js?v=20260722a"></script>
-  <script src="/static/js/app.js?v=20260722a"></script>
+  <script src="/static/js/data.js?v=20261204l"></script>
+  <script src="/static/js/quick-capture.js?v=20261204l"></script>
+  <script src="/static/js/pages-home.js?v=20261204l"></script>
+  <script src="/static/js/pages-today.js?v=20261204l"></script>
+  <script src="/static/js/pages-calendar.js?v=20261204l"></script>
+  <script src="/static/js/pages-stats.js?v=20261204l"></script>
+  <script src="/static/js/pages-notes.js?v=20261204l"></script>
+  <script src="/static/js/pages-search.js?v=20261204l"></script>
+  <script src="/static/js/pages-tasks.js?v=20261204l"></script>
+  <script src="/static/js/pages-backup.js?v=20261204l"></script>
+  <script src="/static/js/pages-settings.js?v=20261204l"></script>
+  <script src="/static/js/pages-edit.js?v=20261204l"></script>
+  <script src="/static/js/router.js?v=20261204l"></script>
+  <script src="/static/js/ui.js?v=20261204l"></script>
+  <script src="/static/js/app.js?v=20261204l"></script>
   <script>document.getElementById('footer-year').textContent = new Date().getFullYear();</script>
 </body>
 </html>

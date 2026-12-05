@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: 后端检查与测试
+    runs-on: ubuntu-latest
+    env:
+      SECRET_KEY: ci-only-secret-key-not-for-production
+      DEBUG: "True"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: Django 配置检查
+        run: python manage.py check
+
+      - name: 检查迁移文件是否遗漏
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: 运行后端测试
+        run: python manage.py test -v 2
+
+      - name: 校验生产静态文件配置
+        env:
+          DEBUG: "False"
+        run: python manage.py collectstatic --noinput
+
+  frontend:
+    name: 前端构建与语法检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: frontend
+        run: npm ci
+
+      - name: 构建 Vue 门户
+        working-directory: frontend
+        run: npm run build
+
+      - name: 检查 study-tracker 脚本语法
+        run: |
+          for file in frontend/study-tracker/js/*.js; do
+            node --check "$file"
+          done

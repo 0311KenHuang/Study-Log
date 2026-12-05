@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -20,16 +22,28 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get(
-    'SECRET_KEY',
-    'django-insecure-n995#y@!5)@f_w=mio$_u%7$1r-*ara_+$)d!i9y+h41!3jj^n'
-)
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
 
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+# SECURITY WARNING: keep the secret key used in production secret!
+# 开发环境允许使用内置默认值；生产环境必须通过环境变量提供，避免把固定密钥带上线。
+SECRET_KEY = os.environ.get('SECRET_KEY', '').strip()
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = 'django-insecure-dev-only-study-log-key-do-not-use-in-production'
+    else:
+        raise ImproperlyConfigured('生产环境必须设置 SECRET_KEY 环境变量（DEBUG=False）')
+
+
+def _split_env(name, default=''):
+    """把逗号分隔的环境变量解析为去空白后的列表"""
+    raw = os.environ.get(name, default)
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
+
+ALLOWED_HOSTS = _split_env('ALLOWED_HOSTS', 'localhost,127.0.0.1')
+if not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 
 # Application definition
@@ -67,9 +81,25 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': None,
 }
 
-# CORS 配置 - 允许前端跨域访问
-CORS_ALLOW_ALL_ORIGINS = True
+# CORS 配置
+# 默认仅在开发环境全放行；生产环境前后端同域，无需跨域，如需分离部署请显式设置
+# CORS_ALLOW_ALL_ORIGINS=True 或 CORS_ALLOWED_ORIGINS=https://a.com,https://b.com
+CORS_ALLOW_ALL_ORIGINS = os.environ.get(
+    'CORS_ALLOW_ALL_ORIGINS', 'True' if DEBUG else 'False'
+).lower() in ('true', '1', 'yes')
+CORS_ALLOWED_ORIGINS = _split_env('CORS_ALLOWED_ORIGINS')
 CORS_ALLOW_CREDENTIALS = True
+
+# 反向代理 / CSRF 可信来源（Render 等平台通过 HTTPS 终止代理）
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+CSRF_TRUSTED_ORIGINS = _split_env('CSRF_TRUSTED_ORIGINS')
+
+# 生产环境 Cookie 仅通过 HTTPS 传输
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'
 
 ROOT_URLCONF = 'corporate_site.urls'
 
@@ -145,9 +175,20 @@ STATICFILES_DIRS = [
     BASE_DIR / 'frontend' / 'dist',
 ]
 
-# 生产环境启用 WhiteNoise 压缩
-if not DEBUG:
-    STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
+# 生产环境静态文件存储
+# 注意：Django 5.1 起已移除 STATICFILES_STORAGE，统一使用 STORAGES 配置
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'django.contrib.staticfiles.storage.StaticFilesStorage'
+            if DEBUG
+            else 'whitenoise.storage.CompressedStaticFilesStorage'
+        ),
+    },
+}
 
 
 # Default primary key field type

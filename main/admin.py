@@ -7,8 +7,8 @@ from .models import (
 
 @admin.register(StudyRecord)
 class StudyRecordAdmin(admin.ModelAdmin):
-    list_display = ('date', 'subject', 'category', 'duration', 'created_at')
-    list_filter = ('category', 'date')
+    list_display = ('date', 'start_time', 'subject', 'category', 'duration', 'kaoyan', 'created_at')
+    list_filter = ('category', 'kaoyan', 'date')
     search_fields = ('subject', 'content', 'category')
     date_hierarchy = 'date'
     list_per_page = 30

@@ -17,19 +17,17 @@ async function initApp() {
   }
 
   try {
-    // 初始化示例数据（如果数据库为空）
-    await initDemoData();
+    // 从后端加载全部数据（演示数据请用 python manage.py seed_demo 生成）
+    await Cache.loadAll();
 
     // 从后端加载学习目标到本地缓存
     await Goals.loadFromBackend();
 
-    // 确保缓存已加载
-    if (!Cache.loaded) {
-      await Cache.loadAll();
-    }
-
     // 绑定表单事件
     bindEvents();
+
+    // 顶栏专注计时器（跨页面保留状态）
+    if (window.QuickCapture) QuickCapture.initTimer();
 
     // 启动路由
     Router.init();
@@ -50,6 +48,8 @@ async function initApp() {
               <p class="mb-1">启动命令：</p>
               <code class="text-clay-600">.\venv\Scripts\Activate.ps1</code><br>
               <code class="text-clay-600">python manage.py runserver</code>
+              <p class="mt-2 mb-1">可选：生成演示数据</p>
+              <code class="text-clay-600">python manage.py seed_demo</code>
             </div>
             <p class="text-xs text-coffee-300">后端地址：http://127.0.0.1:8000</p>
             <button onclick="location.reload()" class="btn btn-primary mt-4">重试</button>
@@ -71,19 +71,18 @@ function bindEvents() {
     if (form.id === 'search-form') return;
 
     e.preventDefault();
+
+    // 快速记录条由 QuickCapture 统一处理（时间联动、默认标题、保存反馈）
+    if (form.matches('[data-quick-capture]')) {
+      await QuickCapture.save(form);
+      return;
+    }
+
     const formData = new FormData(form);
     const data = Object.fromEntries(formData.entries());
 
     try {
-      // 首页快速记录表单
-      if (form.id === 'quick-record-form') {
-        await Records.create(data);
-        form.reset();
-        Router.navigate();
-        return;
-      }
-
-      // 今日学习记录表单
+      // 旧详细表单：保留给需要逐项填写的场景
       if (form.id === 'today-record-form') {
         await Records.create(data);
         form.reset();
