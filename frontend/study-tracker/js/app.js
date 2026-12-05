@@ -62,6 +62,36 @@ async function initApp() {
 
 // 绑定事件
 function bindEvents() {
+  // 标记用户正在编辑的表单，避免后台同步时把草稿重渲染掉
+  const markFormDirty = event => {
+    const target = event.target;
+    const form = target && target.closest ? target.closest('form') : null;
+    if (form && form.closest('#app-content')) form.dataset.dirty = '1';
+  };
+  document.addEventListener('input', markFormDirty);
+  document.addEventListener('change', markFormDirty);
+
+  // 首页“记录今天”：留在当前页，把快速记录条滚到视野内并聚焦时长
+  document.addEventListener('click', function(e) {
+    const trigger = e.target.closest('[data-focus-capture]');
+    if (!trigger) return;
+
+    const form = document.querySelector('[data-quick-capture]');
+    if (!form) return;
+
+    e.preventDefault();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    form.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'center',
+    });
+
+    window.setTimeout(() => {
+      const duration = form.querySelector('[name="duration"]');
+      if (duration) duration.focus({ preventScroll: true });
+    }, reduceMotion ? 0 : 320);
+  });
+
   // 表单提交事件委托
   document.addEventListener('submit', async function(e) {
     const form = e.target;

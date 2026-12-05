@@ -1,7 +1,11 @@
 /**
  * router.js - 原生 JavaScript 路由系统
  * 基于 hash 路由实现 SPA 页面切换
- * 已改为异步导航：每次切换页面前先从后端拉取最新数据，保证前后端同步
+ *
+ * 体验原则：缓存优先渲染，后台再按当前页面校验数据。
+ * - 冷启动才阻塞等待数据
+ * - 后续切页立即出页面，不再每次显示“正在整理你的学习数据…”
+ * - 后台刷新只在数据真的变化且用户没有在输入时，才原地更新当前页
  */
 
 const Router = {
@@ -21,8 +25,9 @@ const Router = {
     settings: { title: '设置', render: renderSettings }
   },
 
-  // 是否正在导航中（防止重复触发）
-  _navigating: false,
+  // 导航序号：快速连续切页时，旧请求不允许覆盖新页面
+  _navSeq: 0,
+  _hasRendered: false,
 
   // 初始化路由
   init() {
@@ -46,7 +51,7 @@ const Router = {
     this.navigate();
   },
 
-  // 执行导航（异步：先拉取后端最新数据，再渲染页面）
+  // 执行导航：冷启动阻塞加载，之后缓存优先
   async navigate() {
     const hash = window.location.hash.replace('#', '') || 'home';
     const route = this.routes[hash];
@@ -56,18 +61,16 @@ const Router = {
       return;
     }
 
-    // 防止重复导航
-    if (this._navigating) return;
-    this._navigating = true;
-
+    const seq = ++this._navSeq;
     this.currentRoute = hash;
     document.title = `${route.title} - 每日学习记录`;
     document.body.dataset.route = hash;
 
     const contentEl = document.getElementById('app-content');
+    if (!contentEl) return;
 
-    // 显示加载状态（仅对非首页显示轻量加载指示）
-    if (Cache.loaded) {
+    // 极少数没有经过 app.js 预加载的入口，才显示一次阻塞加载
+    if (!Cache.loaded) {
       contentEl.innerHTML = `
         <div class="page-container">
           <div class="route-loading" role="status" aria-live="polite">
@@ -76,57 +79,110 @@ const Router = {
           </div>
         </div>
       `;
+      if (window.UI && typeof UI.setSyncing === 'function') UI.setSyncing(true);
+
+      try {
+        await Cache.loadAll();
+      } catch (e) {
+        if (seq !== this._navSeq) return;
+        console.error('导航失败:', e);
+        contentEl.innerHTML = this.renderError(e);
+        return;
+      } finally {
+        if (seq === this._navSeq && window.UI && typeof UI.setSyncing === 'function') {
+          UI.setSyncing(false);
+        }
+      }
+      if (seq !== this._navSeq) return;
     }
 
-    // 顶栏先进入“同步中”，数据拉取完成后再恢复
-    if (window.UI && typeof UI.setSyncing === 'function') {
-      UI.setSyncing(true);
+    // 立即用缓存渲染，切页不再等待网络
+    this.renderRoute(route, hash, { scrollTop: true });
+    this._hasRendered = true;
+
+    // 数据不够新时，后台静默校验；页面已经可交互
+    if (Cache.routeDomains(hash).length && !Cache.isFresh()) {
+      this.revalidate(hash, seq);
     }
+  },
+
+  renderRoute(route, hash, { scrollTop = false } = {}) {
+    const contentEl = document.getElementById('app-content');
+    if (!contentEl) return;
+
+    const previousScroll = window.scrollY;
+    contentEl.innerHTML = route.render();
+
+    if (route.postRender) route.postRender();
+
+    this.updateNavActive();
+
+    if (window.UI && typeof UI.afterRender === 'function') {
+      UI.afterRender(hash, route.title);
+    }
+
+    window.scrollTo(0, scrollTop ? 0 : previousScroll);
+  },
+
+  // 后台按当前页面校验数据，不阻塞交互
+  async revalidate(hash, seq) {
+    const route = this.routes[hash];
+    if (!route) return;
+
+    if (window.UI && typeof UI.setSyncing === 'function') UI.setSyncing(true);
 
     try {
-      // 从后端拉取最新数据（保证前后端同步）
-      if (Cache.loaded) {
-        await Cache.refreshAll();
+      const changed = await Cache.refreshForRoute(hash);
+
+      // 用户在请求期间切走了，结果只留在缓存，不碰当前页面
+      if (seq !== this._navSeq || this.currentRoute !== hash) return;
+
+      if (changed && this.canSoftRefresh()) {
+        // 数据真的变了才原地更新，并保留滚动位置
+        this.renderRoute(route, hash, { scrollTop: false });
       }
-      // 渲染页面内容
-      contentEl.innerHTML = route.render();
-
-      // 绑定页面内事件
-      if (route.postRender) {
-        route.postRender();
-      }
-
-      // 更新导航激活状态
-      this.updateNavActive();
-
-      // 视觉层收尾：标题装饰、入场、侧栏进度、数字动画
-      if (window.UI && typeof UI.afterRender === 'function') {
-        UI.afterRender(hash, route.title);
-      }
-
-      // 滚动到顶部
-      window.scrollTo(0, 0);
     } catch (e) {
-      console.error('导航失败:', e);
-      contentEl.innerHTML = `
-        <div class="page-container">
-          <div class="card p-8 text-center max-w-md mx-auto mt-20">
-            <svg class="w-12 h-12 mx-auto mb-4 text-clay-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
-            </svg>
-            <h2 class="text-lg font-medium text-coffee-700 mb-2">数据加载失败</h2>
-            <p class="text-sm text-coffee-400 mb-4">请确认后端服务已启动</p>
-            <p class="text-xs text-coffee-300 mb-4">${e.message}</p>
-            <button onclick="location.reload()" class="btn btn-primary">重试</button>
-          </div>
-        </div>
-      `;
+      console.warn('后台同步失败，继续使用缓存页面:', e);
+      if (seq === this._navSeq && window.UI && typeof UI.toast === 'function') {
+        UI.toast('同步失败，当前显示的是缓存数据', { type: 'warning' });
+      }
     } finally {
-      this._navigating = false;
-      if (window.UI && typeof UI.setSyncing === 'function') {
+      if (seq === this._navSeq && window.UI && typeof UI.setSyncing === 'function') {
         UI.setSyncing(false);
       }
     }
+  },
+
+  // 用户正在输入、展开详细表单或打开命令面板时，不做原地重渲染，避免打断操作
+  canSoftRefresh() {
+    if (document.querySelector('.command-palette.is-open, #command-palette.is-open')) return false;
+    if (document.querySelector('#app-content details[open]')) return false;
+    if (document.querySelector('#app-content form[data-dirty="1"]')) return false;
+
+    const active = document.activeElement;
+    if (active && active.closest('#app-content')) {
+      const tag = active.tagName;
+      if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag)) return false;
+      if (active.isContentEditable) return false;
+    }
+
+    return true;
+  },
+
+  renderError(error) {
+    return `
+      <div class="page-container">
+        <div class="card p-8 text-center max-w-md mx-auto mt-20">
+          <svg class="w-12 h-12 mx-auto mb-4 text-clay-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
+          </svg>
+          <h2 class="text-lg font-medium text-coffee-700 mb-2">数据加载失败</h2>
+          <p class="text-sm text-coffee-400 mb-4">请确认后端服务已启动</p>
+          <p class="text-xs text-coffee-300 mb-4">${error.message}</p>
+          <button onclick="location.reload()" class="btn btn-primary">重试</button>
+        </div>
+      </div>
+    `;
   },
 
   // 更新导航栏激活状态

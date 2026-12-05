@@ -197,6 +197,7 @@ const Cache = {
   stats: emptyStats(),
   backups: [],
   loaded: false,
+  lastRefreshAt: 0,
 
   async loadAll() {
     const [records, notes, tasks, stats, backups] = await Promise.all([
@@ -213,6 +214,7 @@ const Cache = {
     this.stats = stats || emptyStats();
     this.backups = backups || [];
     this.loaded = true;
+    this.lastRefreshAt = Date.now();
   },
 
   getRecords() { return this.records; },
@@ -221,6 +223,58 @@ const Cache = {
   getStats() { return this.stats || emptyStats(); },
   getBackups() { return this.backups; },
 
+  /** 缓存是否还足够新，避免刚加载完又立刻请求一遍 */
+  isFresh(maxAge = 15000) {
+    return this.loaded && Date.now() - this.lastRefreshAt < maxAge;
+  },
+
+  /** 当前页面真正需要的数据域，避免每次切页都拉全量 */
+  routeDomains(route) {
+    const domains = {
+      home: ['records', 'tasks'],
+      today: ['records', 'tasks'],
+      stats: ['records'],
+      calendar: ['records'],
+      notes: ['notes'],
+      tasks: ['tasks'],
+      search: ['records', 'notes', 'tasks'],
+      backup: ['backups'],
+      settings: [],
+    };
+    return domains[route] || ['records', 'notes', 'tasks', 'backups'];
+  },
+
+  /** 只比较当前页面关心的缓存，避免无关域变化触发重渲染 */
+  snapshotForRoute(route) {
+    const domains = this.routeDomains(route);
+    const snapshot = {};
+    if (domains.includes('records')) {
+      snapshot.records = this.records;
+      snapshot.stats = this.stats;
+    }
+    if (domains.includes('notes')) snapshot.notes = this.notes;
+    if (domains.includes('tasks')) snapshot.tasks = this.tasks;
+    if (domains.includes('backups')) snapshot.backups = this.backups;
+    return JSON.stringify(snapshot);
+  },
+
+  /** 按当前页面刷新，返回数据是否发生变化 */
+  async refreshForRoute(route) {
+    const domains = this.routeDomains(route);
+    if (!domains.length) return false;
+
+    const before = this.snapshotForRoute(route);
+    const jobs = [];
+    if (domains.includes('records')) jobs.push(this.refreshRecords());
+    if (domains.includes('notes')) jobs.push(this.refreshNotes());
+    if (domains.includes('tasks')) jobs.push(this.refreshTasks());
+    if (domains.includes('backups')) jobs.push(this.refreshBackups());
+
+    await Promise.all(jobs);
+    this.lastRefreshAt = Date.now();
+    return before !== this.snapshotForRoute(route);
+  },
+
   async refreshRecords() {
     const [records, stats] = await Promise.all([
       apiGet('/records/'),
@@ -228,21 +282,25 @@ const Cache = {
     ]);
     this.records = (records || []).map(normalizeRecord);
     this.stats = stats || emptyStats();
+    this.lastRefreshAt = Date.now();
   },
 
   async refreshNotes() {
     const notes = await apiGet('/notes/');
     this.notes = (notes || []).map(normalizeNote);
+    this.lastRefreshAt = Date.now();
   },
 
   async refreshTasks() {
     const tasks = await apiGet('/tasks/');
     this.tasks = (tasks || []).map(normalizeTask);
+    this.lastRefreshAt = Date.now();
   },
 
   async refreshBackups() {
     const backups = await apiGet('/backups/');
     this.backups = backups || [];
+    this.lastRefreshAt = Date.now();
   },
 
   async refreshAll() {

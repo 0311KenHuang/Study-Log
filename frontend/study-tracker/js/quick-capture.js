@@ -161,16 +161,15 @@ const QuickCapture = {
                 placeholder="例如：概率论第三章" autocomplete="off">
             </label>
 
-            <button type="submit" class="btn btn-primary quick-submit">记下 ${formatDuration(currentDuration)}</button>
-          </div>
-
-          <div class="quick-meta-row">
             <label class="quick-category-field">
               <span class="quick-field-label">分类</span>
               <select name="category" class="input-field">${categoryOptions}</select>
             </label>
-            <p class="quick-capture-hint">${this.escapeHtml(hint)}</p>
+
+            <button type="submit" class="btn btn-primary quick-submit">记下 ${formatDuration(currentDuration)}</button>
           </div>
+
+          <p class="quick-capture-hint">${this.escapeHtml(hint)}</p>
 
           <details class="quick-more">
             <summary>更多选项 <span>备注 / 考研标记</span></summary>

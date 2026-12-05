@@ -4,6 +4,16 @@
  * 其余明细统一收进“记录”“学习轨迹”“笔记”三个核心页面
  */
 
+function escapeHomeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[char]));
+}
+
 // ==================== 1. 首页 ====================
 function renderHome() {
   const isKaoyan = Settings.isKaoyanMode();
@@ -31,6 +41,53 @@ function renderHome() {
     weekBarData.push({ date: dateStr, duration: dayTotal, dayName: weekDays[i] });
   }
   const maxWeekBar = Math.max(...weekBarData.map(d => d.duration), 1);
+  const todayStr = getTodayString();
+  const mondayStr = formatLocalDate(monday);
+
+  // 本周分类构成：只统计本周一到今天，沿用考研模式的时间视角
+  const weekRecords = Records.getByDateRange(mondayStr, todayStr);
+  const weekCategoryMap = new Map();
+  weekRecords.forEach(record => {
+    const name = record.category || '其他';
+    const current = weekCategoryMap.get(name) || { name, duration: 0, count: 0 };
+    current.duration += Number(record.duration || 0);
+    current.count += 1;
+    weekCategoryMap.set(name, current);
+  });
+  const weekCategories = [...weekCategoryMap.values()]
+    .filter(item => item.duration > 0)
+    .sort((a, b) => b.duration - a.duration);
+  const weekCategoryTotal = weekCategories.reduce((sum, item) => sum + item.duration, 0);
+  const weekCategoryTop = weekCategories.slice(0, 4).map((item, index) => ({
+    ...item,
+    percent: weekCategoryTotal > 0 ? (item.duration / weekCategoryTotal) * 100 : 0,
+    tone: index + 1,
+  }));
+  const weekCategoryRest = weekCategories.slice(4);
+  const weekCategoryRestTotal = weekCategoryRest.reduce((sum, item) => sum + item.duration, 0);
+  const weekMixRows = weekCategoryRestTotal > 0
+    ? [...weekCategoryTop, {
+        name: `其余 ${weekCategoryRest.length} 类`,
+        duration: weekCategoryRestTotal,
+        count: weekCategoryRest.reduce((sum, item) => sum + item.count, 0),
+        percent: (weekCategoryRestTotal / weekCategoryTotal) * 100,
+        tone: 5,
+      }]
+    : weekCategoryTop;
+
+  const weekGoal = Settings.getWeeklyGoal();
+  const weekGoalProgress = weekGoal > 0 ? Math.min(Math.round((weekTotal / weekGoal) * 100), 100) : 0;
+  const weekAvg = Math.round(weekTotal / Math.max(todayDow, 1));
+  const goalDays = weekBarData.filter(day => day.duration >= goal).length;
+  const bestDay = weekBarData.reduce((best, day) => day.duration > best.duration ? day : best, weekBarData[0]);
+  const weekLead = weekCategoryTop[0] || null;
+  const weekSecond = weekCategoryTop[1] || null;
+
+  // 今天还没开始时，用最近几段记录把空态变成可回看的上下文
+  const recentRecords = Records.getScoped()
+    .filter(record => record.date && record.date < todayStr)
+    .sort((a, b) => `${b.date} ${b.start_time || ''}`.localeCompare(`${a.date} ${a.start_time || ''}`))
+    .slice(0, 4);
 
   return `
     <div class="page-container page-fade-in">
@@ -56,7 +113,7 @@ function renderHome() {
           </p>
 
           <div class="hero-actions">
-            <a href="#today" class="curly-crab-button">
+            <a href="#today" class="curly-crab-button" data-focus-capture aria-label="直接在当前页记录今天的学习">
               <span class="curly-crab-text">记录今天</span>
               <span class="curly-crab-svg" aria-hidden="true">
                 <svg xmlns="http://www.w3.org/2000/svg" width="50" height="20" viewBox="0 0 38 15" fill="none">
@@ -85,6 +142,7 @@ function renderHome() {
 
         <div class="hero-visual">
           <div class="goal-ring" style="--p:${Math.round(progress)}" role="img" aria-label="今日目标完成 ${Math.round(progress)}%">
+            <span class="goal-ring-start" aria-hidden="true"></span>
             <div class="goal-ring-inner">
               <span class="goal-ring-label">${isKaoyan ? '今日考研目标' : '今日目标'}</span>
               <span class="goal-ring-value" data-count="${Math.round(progress)}" data-suffix="%">${Math.round(progress)}%</span>
@@ -92,8 +150,7 @@ function renderHome() {
             </div>
           </div>
           <span class="hero-orbit hero-orbit-a"><span class="orbit-dot" aria-hidden="true"></span>${isKaoyan ? '考研本周' : '本周'} ${formatDuration(weekTotal)}</span>
-          <span class="hero-orbit hero-orbit-b"><span class="orbit-dot orbit-dot-sage" aria-hidden="true"></span>${streak} 天连续</span>
-          <span class="hero-visual-caption">FOCUS / ${todayRecords.length} SESSIONS</span>
+          <span class="hero-orbit hero-orbit-b"><span class="orbit-dot orbit-dot-sage" aria-hidden="true"></span>${streak > 0 ? `${streak} 天连续` : '从今天开始'}</span>
         </div>
       </section>
 
@@ -115,7 +172,7 @@ function renderHome() {
             <span class="loop-step-index">01</span>
             <span class="loop-step-body">
               <strong>记录</strong>
-              <small>今天学了什么、多久</small>
+              <small>今天学了什么</small>
             </span>
             <span class="loop-step-arrow" aria-hidden="true">↗</span>
           </a>
@@ -149,38 +206,83 @@ function renderHome() {
           </div>
           <span class="rhythm-total">${formatDuration(weekTotal)} <small>累计</small></span>
         </div>
-        <div class="rhythm-chart">
-          ${weekBarData.map(d => {
-            const barHeight = Math.max(Math.round((d.duration / maxWeekBar) * 100), 4);
-            const isToday = d.date === getTodayString();
-            return `
-              <div class="rhythm-day ${isToday ? 'is-today' : ''}">
-                <span class="rhythm-value">${d.duration > 0 ? formatDuration(d.duration) : '—'}</span>
-                <div class="rhythm-track">
-                  <div class="rhythm-bar" style="--h:${barHeight}%"></div>
-                </div>
-                <span class="rhythm-label">${d.dayName}</span>
+        <div class="rhythm-layout">
+          <div class="rhythm-main">
+            <div class="rhythm-chart">
+              ${weekBarData.map(d => {
+                const barHeight = Math.max(Math.round((d.duration / maxWeekBar) * 100), 4);
+                const isToday = d.date === todayStr;
+                return `
+                  <div class="rhythm-day ${isToday ? 'is-today' : ''}">
+                    <span class="rhythm-value">${d.duration > 0 ? formatDuration(d.duration) : '—'}</span>
+                    <div class="rhythm-track">
+                      <div class="rhythm-bar" style="--h:${barHeight}%"></div>
+                    </div>
+                    <span class="rhythm-label">${d.dayName}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <aside class="rhythm-side" aria-label="本周节奏摘要">
+            <div class="rhythm-stat">
+              <span>本周日均</span>
+              <strong>${formatDuration(weekAvg)}</strong>
+            </div>
+            <div class="rhythm-stat">
+              <span>达标天数</span>
+              <strong>${goalDays}<small> / 7 天</small></strong>
+            </div>
+            <div class="rhythm-stat">
+              <span>最投入</span>
+              <strong>${bestDay.duration > 0 ? bestDay.dayName : '—'}</strong>
+              ${bestDay.duration > 0 ? `<small>${formatDuration(bestDay.duration)}</small>` : ''}
+            </div>
+            <div class="rhythm-goal">
+              <div class="rhythm-goal-head">
+                <span>周目标</span>
+                <strong>${weekGoalProgress}%</strong>
               </div>
-            `;
-          }).join('')}
+              <div class="rhythm-goal-track" role="progressbar" aria-label="本周目标完成度"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="${weekGoalProgress}">
+                <span style="width:${weekGoalProgress}%"></span>
+              </div>
+              <small>目标 ${formatDuration(weekGoal)}</small>
+            </div>
+          </aside>
         </div>
       </section>
 
-      <!-- 今天的时间线：快速记录已上移到首屏下方 -->
-      <div class="home-focus-grid home-focus-single">
+      <!-- 今天的时间线 + 本周构成：让右侧不再留空 -->
+      <div class="home-focus-grid">
         <section class="card home-today-card" aria-labelledby="today-preview-title">
           <div class="home-card-head">
             <div>
               <span class="section-kicker">TODAY</span>
               <h2 id="today-preview-title">今天的时间线</h2>
             </div>
-            <span class="home-card-note">${todayRecords.length > 0 ? formatDuration(todayTotal) : '还没有记录'}</span>
+            <span class="home-card-note">${todayRecords.length > 0 ? formatDuration(todayTotal) : '今天还没开始'}</span>
           </div>
 
           ${todayPreview.length === 0 ? `
-            <div class="home-empty">
-              <p>今天还没有学习记录。</p>
-              <a href="#today">去记录第一段 →</a>
+            <div class="home-empty home-empty-rich">
+              <div class="home-empty-intro">
+                <p>今天还没有学习记录。</p>
+                <a href="#today">去记录第一段 →</a>
+              </div>
+              ${recentRecords.length > 0 ? `
+                <div class="home-recent">
+                  <span class="home-recent-label">最近记录</span>
+                  ${recentRecords.map(record => `
+                    <div class="home-recent-row">
+                      <span class="home-recent-date">${record.date.slice(5).replace('-', '.')}</span>
+                      <span class="home-recent-subject" title="${escapeHomeHtml(record.subject)}">${escapeHomeHtml(record.subject)}</span>
+                      <span class="home-recent-duration">${formatDuration(record.duration)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
             </div>
           ` : `
             <div class="home-timeline">
@@ -199,6 +301,47 @@ function renderHome() {
             <a href="#today" class="home-card-link">查看全部 ${todayRecords.length} 段记录 →</a>
           `}
         </section>
+
+        <section class="card home-week-card" aria-labelledby="week-mix-title">
+          <div class="home-card-head">
+            <div>
+              <span class="section-kicker">WEEK MIX</span>
+              <h2 id="week-mix-title">时间花在哪里</h2>
+            </div>
+            <span class="home-card-note">${weekCategories.length > 0 ? `${weekCategories.length} 个分类` : '暂无'}</span>
+          </div>
+
+          ${weekMixRows.length === 0 ? `
+            <div class="home-empty home-week-empty">
+              <p>本周还没有分类数据。</p>
+              <a href="#today">先记录一段 →</a>
+            </div>
+          ` : `
+            <div class="week-mix-bar" role="img"
+              aria-label="本周时间分类占比：${weekMixRows.map(row => `${escapeHomeHtml(row.name)} ${Math.round(row.percent)}%`).join('，')}">
+              ${weekMixRows.map(row => `
+                <span class="week-mix-seg" style="width:${row.percent}%; background:var(--mix-${row.tone})"></span>
+              `).join('')}
+            </div>
+
+            <div class="week-mix-list">
+              ${weekMixRows.map(row => `
+                <div class="week-mix-row">
+                  <span class="week-mix-dot" style="background:var(--mix-${row.tone})" aria-hidden="true"></span>
+                  <span class="week-mix-name" title="${escapeHomeHtml(row.name)}">${escapeHomeHtml(row.name)}</span>
+                  <span class="week-mix-duration">${formatDuration(row.duration)}</span>
+                  <span class="week-mix-pct">${Math.round(row.percent)}%</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <p class="week-mix-note">
+              ${weekLead
+                ? `本周投入最多的是 ${escapeHomeHtml(weekLead.name)}${weekSecond ? `，其次是 ${escapeHomeHtml(weekSecond.name)}` : ''}。`
+                : '本周还没有分类数据。'}
+            </p>
+          `}
+        </section>
       </div>
 
       <!-- 下一步：只给一个明确动作 -->
@@ -206,7 +349,7 @@ function renderHome() {
         <div>
           <span class="section-kicker">NEXT STEP</span>
           <h2>${todayTotal === 0 ? '先开始，再优化' : '看看这周的时间去向'}</h2>
-          <p>${todayTotal === 0 ? '记录第一段 25 分钟，剩下的交给学习轨迹。' : '去学习轨迹页，看看柱子和颜色告诉你什么。'}</p>
+          <p>${todayTotal === 0 ? '先记 25 分钟，剩下的交给轨迹。' : '看看柱子和颜色，找到自己的节奏。'}</p>
         </div>
         <a href="${todayTotal === 0 ? '#today' : '#stats'}" class="btn btn-primary">
           ${todayTotal === 0 ? '开始记录' : '打开学习轨迹'}
